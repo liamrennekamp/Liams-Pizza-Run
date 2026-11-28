@@ -860,6 +860,35 @@ def ground():
 
 
 # =====================================================================
+# App-Icon (Web-App / Android): Kurier mit Pizza vor Nachthimmel
+# =====================================================================
+def make_icons(courier_c, pizza_c):
+    n = 48
+    img = bytearray(n * n * 4)
+    top, bot = (0x1d, 0x27, 0x55), (0x0b, 0x10, 0x20)
+    for y in range(n):
+        t = y / (n - 1)
+        col = [round(top[i] + (bot[i] - top[i]) * t) for i in range(3)]
+        for x in range(n):
+            i = (y * n + x) * 4
+            img[i:i + 4] = bytes(col + [255])
+            if (x - 37) ** 2 + (y - 10) ** 2 <= 20:  # Mond
+                img[i:i + 4] = bytes([0xff, 0xf2, 0xc4, 255])
+            if y >= 41:  # Gehweg
+                img[i:i + 4] = bytes([0x3a, 0x40, 0x58, 255] if y == 41 else [0x22, 0x27, 0x38, 255])
+    courier_c.blit(img, n, 8, 10)
+    pizza_c.blit(img, n, 30, 24)
+    for size, name in [(192, "icon-192.png"), (512, "icon-512.png"), (180, "apple-touch-icon.png")]:
+        big = bytearray(size * size * 4)
+        for y in range(size):
+            sy = y * n // size
+            for x in range(size):
+                j = (sy * n + x * n // size) * 4
+                big[(y * size + x) * 4:(y * size + x) * 4 + 4] = img[j:j + 4]
+        write_png(os.path.join(ROOT, "assets", name), size, size, big)
+
+
+# =====================================================================
 # Sheet zusammensetzen
 # =====================================================================
 def main():
@@ -909,6 +938,7 @@ def main():
         rs.append(f"pub const {name}: (f64, f64, f64, f64) = ({px}.0, {py}.0, {c.w}.0, {c.h}.0);")
     with open(os.path.join(ROOT, "src", "atlas.rs"), "w") as f:
         f.write("\n".join(rs) + "\n")
+    make_icons(courier("run1"), pizza())
     print(f"sprites.png {sheet_w}x{sheet_h}, {os.path.getsize(out) // 1024} KB, {len(placed)} Sprites")
 
 

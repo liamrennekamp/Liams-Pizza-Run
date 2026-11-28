@@ -224,3 +224,29 @@ body {
 .sound { cursor: pointer; color: #7ee39a; }
 .sound:hover { border-color: rgba(255, 242, 196, .35); }
 .sound.off { color: #ff6b62; }
+
+/* ---------- Handy / Touch ---------- */
+.game {
+  touch-action: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html.compact .title, html.compact .hint { display: none; }
+html.compact .wrap { gap: 0; }
+html.compact .game { border-radius: 0; }
+html.compact, html.compact body { overflow: hidden; overscroll-behavior: none; }
+
+/* Hochformat: Hinweis zum Drehen */
+.rotate {
+  display: none; position: fixed; inset: 0; z-index: 50;
+  flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  background: #0b1020; text-align: center; padding: 24px;
+  font-size: 13px; line-height: 1.8;
+}
+.rotate .phone {
+  width: 34px; height: 56px; border: 4px solid #ffd56b; border-radius: 8px;
+  animation: turn 1.6s ease-in-out infinite;
+}
+@keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+html.portrait .rotate { display: flex; }

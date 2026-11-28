@@ -2,3 +2,6 @@
 .claude/settings.local.json
 pizza-run/target/
 pizza-run/dist/
+pizza-run/PizzaRun.apk
+pizza-run/PizzaRun.apk.idsig
+pizza-run/android/build/

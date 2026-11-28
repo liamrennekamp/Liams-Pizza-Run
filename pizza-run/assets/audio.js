@@ -165,6 +165,13 @@
     }
   }
 
+  // App im Hintergrund / Tab versteckt → Ton anhalten
+  document.addEventListener("visibilitychange", () => {
+    if (!ctx) return;
+    if (document.hidden) ctx.suspend();
+    else ctx.resume();
+  });
+
   // ---------- öffentliche Schnittstelle ----------
   window.pizzaAudio = {
     unlock() { init(); },

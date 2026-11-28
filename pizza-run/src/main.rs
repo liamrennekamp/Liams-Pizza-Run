@@ -128,6 +128,33 @@ fn audio_js(code: &str) -> Option<bool> {
     }
 }
 
+/// Rekord dauerhaft im Browser bzw. in der App speichern (localStorage).
+fn load_best() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::eval("(() => { try { return +localStorage.getItem('pizzarun-best') || 0 } catch (e) { return 0 } })()")
+            .ok()
+            .and_then(|v| v.as_f64())
+            .map(|v| v.max(0.0) as u32)
+            .unwrap_or(0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0
+    }
+}
+
+fn save_best(best: u32) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = js_sys::eval(&format!("try {{ localStorage.setItem('pizzarun-best', '{best}') }} catch (e) {{}}"));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = best;
+    }
+}
+
 fn play_sound(e: Sfx, level: u32) {
     let name = match e {
         Sfx::Start => "start",
@@ -493,7 +520,7 @@ fn main() {
 
 #[component]
 fn App() -> Element {
-    let mut game = use_signal(|| Game::new(0));
+    let mut game = use_signal(|| Game::new(load_best()));
     let mut muted = use_signal(|| audio_js("window.pizzaAudio ? pizzaAudio.isMuted() : false").unwrap_or(false));
     let mut toggle_mute = move || {
         if let Some(m) = audio_js("window.pizzaAudio && pizzaAudio.toggleMute()") {
@@ -509,12 +536,15 @@ fn App() -> Element {
             let now = js_sys::Date::now();
             let dt = ((now - last) / 1000.0).clamp(0.0, 0.05);
             last = now;
-            let (events, level) = {
+            let (events, level, best) = {
                 let mut g = game.write();
                 g.update(dt);
-                (std::mem::take(&mut g.events), g.level)
+                (std::mem::take(&mut g.events), g.level, g.best)
             };
             for e in events {
+                if e == Sfx::GameOver {
+                    save_best(best);
+                }
                 play_sound(e, level);
             }
         }
@@ -746,11 +776,15 @@ fn App() -> Element {
                         game.write().release();
                     }
                 },
-                onmousedown: move |_| {
+                // Pointer-Events decken Maus und Touch ab (Handy: tippen = springen)
+                onpointerdown: move |e: PointerEvent| {
+                    e.prevent_default();
                     audio_js("window.pizzaAudio && pizzaAudio.unlock()");
                     game.write().press();
                 },
-                onmouseup: move |_| game.write().release(),
+                onpointerup: move |_| game.write().release(),
+                onpointercancel: move |_| game.write().release(),
+                oncontextmenu: move |e: MouseEvent| e.prevent_default(),
 
                 div { class: "world", style: "{world_style}",
                     div { class: "horizon" }
@@ -813,7 +847,7 @@ fn App() -> Element {
                     div {
                         class: if muted() { "chip sound off" } else { "chip sound" },
                         title: "Ton an/aus (Taste M)",
-                        onmousedown: move |e: MouseEvent| {
+                        onpointerdown: move |e: PointerEvent| {
                             e.stop_propagation();
                             toggle_mute();
                         },
@@ -837,11 +871,11 @@ fn App() -> Element {
                         div { class: "panel",
                             h2 { "PIZZA RUN" }
                             p { "Liefere die Pizza – und lass dich nicht fressen!" }
-                            p { class: "small", "LEERTASTE / ↑ / KLICK = SPRINGEN" }
+                            p { class: "small", "LEERTASTE / ↑ / KLICK / TIPPEN = SPRINGEN" }
                             p { class: "small", "Kurz tippen = kleiner Sprung, halten = großer Sprung" }
                             p { class: "small", "Jede Hürde, die du triffst, lässt den T-Rex aufholen." }
                             p { class: "small", "Vorsicht vor Tauben – unter ihnen bleibst du besser am Boden!" }
-                            p { class: "blinktext", "DRÜCKE LEERTASTE ZUM STARTEN" }
+                            p { class: "blinktext", "TIPPEN ODER LEERTASTE ZUM STARTEN" }
                         }
                     }
                 }
@@ -851,12 +885,12 @@ fn App() -> Element {
                             h2 { class: "red", "GEFRESSEN!" }
                             p { "Punkte: {score}   Pizzen: {pizza_count}   Treffer: {hits}" }
                             p { "Level: {level}   Rekord: {best}" }
-                            p { class: "blinktext", "LEERTASTE FÜR NEUEN VERSUCH" }
+                            p { class: "blinktext", "TIPPEN FÜR NEUEN VERSUCH" }
                         }
                     }
                 }
             }
-            p { class: "hint", "Steuerung: Leertaste, Pfeil hoch, W oder Mausklick · M = Ton an/aus" }
+            p { class: "hint", "Steuerung: Leertaste, Pfeil hoch, W, Mausklick oder Tippen · M = Ton an/aus" }
         }
     }
 }

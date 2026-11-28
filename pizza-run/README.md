@@ -43,3 +43,29 @@ Alle Sprites stammen aus `assets/sprites.png` (Pixel-Art, RGBA mit transparentem
 und Alphawerten für Lichtkanten, Schatten, Fenster- und Neon-Leuchten). Das Sheet und
 `src/atlas.rs` werden von `tools/gen_sprites.py` erzeugt – Grafiken dort ändern, dann
 `./build.sh` ausführen. `assets/pixel-pizza-assets.svg` ist die ursprüngliche Vorlage.
+
+## Handy: Android-App und Web-App (iPhone)
+
+Das Spiel läuft auf dem Handy im Querformat; Tippen = springen (kurz tippen = kleiner,
+halten = großer Sprung). Der Rekord wird gespeichert.
+
+### Android-APK
+
+```bash
+./android/build-apk.sh          # → PizzaRun.apk (signiert, ca. 400 KB)
+```
+
+Braucht JDK 17 (`~/.jdks`) und das Android SDK (`~/Library/Android/sdk`, Pakete
+`build-tools;34.0.0` und `platforms;android-34`) – kein Gradle, kein Android Studio.
+Die App ist ein Vollbild-WebView (`android/src/de/pizzarun/MainActivity.java`), das `dist/`
+aus dem APK lädt; läuft offline. Signierschlüssel: `~/.android/pizzarun-release.jks`
+(+ `.pass`) – **gut aufheben**, Updates gehen nur mit demselben Schlüssel.
+
+APK weitergeben (z. B. per WhatsApp/Telegram/Drive). Beim Öffnen fragt Android einmal,
+ob die App „aus unbekannten Quellen“ installiert werden darf.
+
+### Web-App für iPhone (und Android)
+
+`dist/` ist eine installierbare Web-App (Manifest, Icons, Service Worker für offline).
+Den Ordner auf einen beliebigen HTTPS-Webspace legen (z. B. GitHub Pages, Netlify,
+itch.io). Freunde öffnen den Link in Safari → Teilen → „Zum Home-Bildschirm“.
