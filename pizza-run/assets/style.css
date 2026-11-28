@@ -257,3 +257,4 @@ html.portrait .rotate { display: flex; }
 @keyframes spin { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
 .overlay p.perfect { color: #7ee39a; font-size: 11px; }
 .overlay p.small.goal { color: #ffd56b; }
+.overlay p.hero { color: #ffd56b; font-size: 12px; }

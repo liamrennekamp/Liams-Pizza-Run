@@ -1,6 +1,6 @@
 # Pizza Run (Dioxus)
 
-Jump & Run im Pixellook: Du bist Pizzalieferant und rennst vor einem T-Rex weg.
+Jump & Run im Pixellook: Du bist Gigi, der Pizzalieferant, und rennst vor einem T-Rex weg.
 Triffst du eine Hürde, stolperst du und der T-Rex holt auf. Pizzen bringen Punkte
 und etwas Vorsprung zurück.
 

@@ -440,6 +440,41 @@ impl Renderer {
         }
         ctx.set_global_alpha(1.0);
 
+        // --- Namensschild "GIGI" (am Start, verblasst nach den ersten Sekunden) ---
+        let tag_alpha = match g.phase {
+            Phase::Start => 1.0,
+            Phase::Running => (1.0 - (g.run_time - 2.5)).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        if tag_alpha > 0.0 {
+            let name = HERO.to_uppercase();
+            let cx = PLAYER_X + 12.0 * PX; // über Gigis Kopf
+            let bob = (now / 260.0).sin() * 2.0;
+            let top = py - 34.0 + bob;
+            ctx.set_global_alpha(tag_alpha);
+            ctx.set_font("10px 'Press Start 2P', 'Courier New', monospace");
+            ctx.set_text_baseline("middle");
+            ctx.set_text_align("center");
+            let tw = ctx.measure_text(&name).map(|m| m.width()).unwrap_or(40.0);
+            let (bw, bh) = (tw + 14.0, 18.0);
+            ctx.set_fill_style_str("rgba(8,12,30,.82)");
+            ctx.fill_rect(self.snap(cx - bw / 2.0), self.snap(top), bw, bh);
+            ctx.set_fill_style_str("#ffd56b");
+            ctx.fill_rect(self.snap(cx - bw / 2.0), self.snap(top), bw, 2.0);
+            // kleiner Pfeil nach unten
+            ctx.set_fill_style_str("rgba(8,12,30,.82)");
+            ctx.begin_path();
+            ctx.move_to(cx - 5.0, top + bh);
+            ctx.line_to(cx + 5.0, top + bh);
+            ctx.line_to(cx, top + bh + 6.0);
+            ctx.close_path();
+            ctx.fill();
+            ctx.set_fill_style_str("#ffd56b");
+            let _ = ctx.fill_text(&name, cx, top + bh / 2.0 + 1.0);
+            ctx.set_text_align("start");
+            ctx.set_global_alpha(1.0);
+        }
+
         // --- T-Rex (3 Frames) ---
         let rex_frame = [0, 2, 1, 2][((t * 10.0) as usize) % 4];
         let rex_spr = REX_RUN[rex_frame];

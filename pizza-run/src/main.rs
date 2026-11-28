@@ -1,5 +1,5 @@
 //! Pizza Run – ein Jump & Run im Pixellook, geschrieben mit Dioxus.
-//! Du bist Pizzalieferant und rennst vor einem T-Rex davon.
+//! Du bist Gigi, der Pizzalieferant, und rennst vor einem T-Rex davon.
 //! Jede Hürde, die du triffst, bremst dich – und der T-Rex holt auf.
 
 // Zeichen-Code läuft nur im Browser; nativ (cargo test) sind manche Sprites ungenutzt.
@@ -22,7 +22,9 @@ const STYLE: &str = "assets/style.css";
 // ---------- Spielkonstanten ----------
 const W: f64 = 960.0; // Breite des Spielfelds
 const GROUND_Y: f64 = 340.0; // y-Position des Bodens
-const PLAYER_X: f64 = 300.0; // feste x-Position des Lieferanten
+const PLAYER_X: f64 = 300.0; // feste x-Position von Gigi, dem Lieferanten
+/// Name des Pizzalieferanten (in Anlehnung an einen tollen Menschen)
+const HERO: &str = "Gigi";
 const GRAVITY: f64 = 2600.0;
 const JUMP_V: f64 = 980.0;
 const SHORT_HOP_V: f64 = 430.0; // kurzes Antippen = kleiner Sprung
@@ -793,8 +795,9 @@ fn App() -> Element {
                     div { class: "overlay",
                         div { class: "panel",
                             h2 { "PIZZA RUN" }
-                            p { "Liefere die Pizza – und lass dich nicht fressen!" }
-                            p { class: "small goal", "Überstehe alle {MAX_LEVEL} Level, dann ist die Pizza geliefert!" }
+                            p { class: "hero", "Du bist {HERO}, der schnellste Pizzalieferant der Stadt!" }
+                            p { "Liefere die Pizza – und lass dich nicht vom T-Rex fressen!" }
+                            p { class: "small goal", "Übersteh alle {MAX_LEVEL} Level, dann hat {HERO} die Pizza geliefert!" }
                             p { class: "small", "LEERTASTE / ↑ / KLICK / TIPPEN = SPRINGEN" }
                             p { class: "small", "Kurz tippen = kleiner Sprung, halten = großer Sprung" }
                             p { class: "small", "Jede Hürde, die du triffst, lässt den T-Rex aufholen." }
@@ -808,7 +811,7 @@ fn App() -> Element {
                         div { class: "panel",
                             div { class: "spr winicon", style: "{win_icon}" }
                             h2 { class: "gold", "GESCHAFFT!" }
-                            p { "Die Pizza ist geliefert – der T-Rex gibt auf!" }
+                            p { "{HERO} hat die Pizza geliefert – der T-Rex gibt auf!" }
                             p { "Punkte: {h.score}   Pizzen: {h.pizzas}   Treffer: {h.hits}" }
                             p { class: "small", "inkl. {WIN_BONUS} Liefer-Bonus · Rekord: {h.best}" }
                             if h.hits == 0 {
@@ -822,6 +825,7 @@ fn App() -> Element {
                     div { class: "overlay",
                         div { class: "panel",
                             h2 { class: "red", "GEFRESSEN!" }
+                            p { "Der T-Rex hat {HERO} erwischt – die Pizza wird kalt!" }
                             p { "Punkte: {h.score}   Pizzen: {h.pizzas}   Treffer: {h.hits}" }
                             p { "Level: {h.level}   Rekord: {h.best}" }
                             p { class: "blinktext", "TIPPEN FÜR NEUEN VERSUCH" }

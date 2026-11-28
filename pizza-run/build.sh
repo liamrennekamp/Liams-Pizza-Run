@@ -24,7 +24,7 @@ cat > dist/index.html <<'HTML'
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Pizza Run – Lauf vor dem T-Rex!</title>
-<meta name="description" content="Liefere die Pizza – und lass dich nicht vom T-Rex fressen!">
+<meta name="description" content="Hilf Gigi, die Pizza zu liefern – und lass dich nicht vom T-Rex fressen!">
 <meta name="theme-color" content="#0b1020">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="assets/icon-192.png">

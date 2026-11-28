@@ -1,7 +1,7 @@
 {
   "name": "Pizza Run",
   "short_name": "Pizza Run",
-  "description": "Liefere die Pizza – und lass dich nicht vom T-Rex fressen!",
+  "description": "Hilf Gigi, die Pizza zu liefern – und lass dich nicht vom T-Rex fressen!",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
