@@ -101,6 +101,60 @@ fn stand_top(s: Sprite, ground: f64) -> f64 {
     ground - s.h() + PX
 }
 
+// ---------- Sound ----------
+/// Ereignisse, die einen 8-Bit-Sound auslösen (abgespielt von assets/audio.js)
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sfx {
+    Start,
+    Jump,
+    Land,
+    Pizza,
+    Hit,
+    Warn,
+    LevelUp,
+    GameOver,
+}
+
+/// Führt ein Stück JavaScript aus (nur im Browser) und liefert ggf. einen bool zurück.
+fn audio_js(code: &str) -> Option<bool> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::eval(code).ok().and_then(|v| v.as_bool())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = code;
+        None
+    }
+}
+
+fn play_sound(e: Sfx, level: u32) {
+    let name = match e {
+        Sfx::Start => "start",
+        Sfx::Jump => "jump",
+        Sfx::Land => "land",
+        Sfx::Pizza => "pizza",
+        Sfx::Hit => "hit",
+        Sfx::Warn => "warn",
+        Sfx::LevelUp => "levelup",
+        Sfx::GameOver => "gameover",
+    };
+    audio_js(&format!("window.pizzaAudio && pizzaAudio.play('{name}')"));
+    match e {
+        Sfx::Start => {
+            audio_js("window.pizzaAudio && (pizzaAudio.tempo(1), pizzaAudio.music(true))");
+        }
+        // Musik wird mit jedem Level etwas schneller
+        Sfx::LevelUp => {
+            audio_js(&format!("window.pizzaAudio && pizzaAudio.tempo({:.2})", 1.0 + 0.06 * (level as f64 - 1.0)));
+        }
+        Sfx::GameOver => {
+            audio_js("window.pizzaAudio && pizzaAudio.music(false)");
+        }
+        _ => {}
+    }
+}
+
 // ---------- Spielzustand ----------
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
@@ -185,6 +239,8 @@ struct Game {
     over_timer: f64,
     level: u32,
     level_flash: f64,
+    warned: bool,
+    events: Vec<Sfx>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -231,6 +287,8 @@ impl Game {
             over_timer: 0.0,
             level: 1,
             level_flash: 0.0,
+            warned: false,
+            events: Vec::new(),
         }
     }
 
@@ -241,17 +299,22 @@ impl Game {
     /// Springen / Starten / Neustarten
     fn press(&mut self) {
         match self.phase {
-            Phase::Start => self.phase = Phase::Running,
+            Phase::Start => {
+                self.phase = Phase::Running;
+                self.events.push(Sfx::Start);
+            }
             Phase::Running => {
                 if self.on_ground {
                     self.vy = JUMP_V;
                     self.on_ground = false;
+                    self.events.push(Sfx::Jump);
                 }
             }
             Phase::Over => {
                 if self.over_timer > 0.7 {
                     *self = Game::new(self.best);
                     self.phase = Phase::Running;
+                    self.events.push(Sfx::Start);
                 }
             }
         }
@@ -297,6 +360,7 @@ impl Game {
         if level > self.level {
             self.level = level;
             self.level_flash = 1.6;
+            self.events.push(Sfx::LevelUp);
         }
         self.stumble = (self.stumble - dt).max(0.0);
 
@@ -310,6 +374,7 @@ impl Game {
                 self.height = 0.0;
                 self.vy = 0.0;
                 self.on_ground = true;
+                self.events.push(Sfx::Land);
             }
         }
 
@@ -347,6 +412,7 @@ impl Game {
             }
         }
         if got_hit {
+            self.events.push(Sfx::Hit);
             self.hits += 1;
             self.gap -= HIT_PENALTY;
             self.stumble = 0.8;
@@ -367,6 +433,7 @@ impl Game {
             !hit && p.x > -100.0
         });
         if collected > 0 {
+            self.events.push(Sfx::Pizza);
             self.pizza_count += collected;
             self.gap = (self.gap + PIZZA_BONUS * collected as f64).min(GAP_MAX);
         }
@@ -402,7 +469,13 @@ impl Game {
             let recover = GAP_RECOVER * (1.0 - 0.08 * (self.level as f64 - 1.0)).max(0.3);
             self.gap = (self.gap + recover * dt).min(GAP_MAX);
         }
+        let danger = self.gap / GAP_MAX < 0.35;
+        if danger && !self.warned {
+            self.events.push(Sfx::Warn);
+        }
+        self.warned = danger;
         if self.gap <= 0.0 {
+            self.events.push(Sfx::GameOver);
             self.phase = Phase::Over;
             self.over_timer = 0.0;
             self.shake = 0.5;
@@ -412,12 +485,21 @@ impl Game {
 }
 
 fn main() {
+    // 8-Bit-Audio-Engine (JavaScript) einbetten – funktioniert mit dx und mit build.sh
+    #[cfg(target_arch = "wasm32")]
+    let _ = js_sys::eval(include_str!("../assets/audio.js"));
     dioxus::launch(App);
 }
 
 #[component]
 fn App() -> Element {
     let mut game = use_signal(|| Game::new(0));
+    let mut muted = use_signal(|| audio_js("window.pizzaAudio ? pizzaAudio.isMuted() : false").unwrap_or(false));
+    let mut toggle_mute = move || {
+        if let Some(m) = audio_js("window.pizzaAudio && pizzaAudio.toggleMute()") {
+            muted.set(m);
+        }
+    };
 
     // Game-Loop (~60 FPS)
     use_future(move || async move {
@@ -427,7 +509,14 @@ fn App() -> Element {
             let now = js_sys::Date::now();
             let dt = ((now - last) / 1000.0).clamp(0.0, 0.05);
             last = now;
-            game.write().update(dt);
+            let (events, level) = {
+                let mut g = game.write();
+                g.update(dt);
+                (std::mem::take(&mut g.events), g.level)
+            };
+            for e in events {
+                play_sound(e, level);
+            }
         }
     });
 
@@ -640,6 +729,10 @@ fn App() -> Element {
                 },
                 onkeydown: move |e: KeyboardEvent| {
                     let code = e.code().to_string();
+                    audio_js("window.pizzaAudio && pizzaAudio.unlock()");
+                    if code == "KeyM" && !e.is_auto_repeating() {
+                        toggle_mute();
+                    }
                     if code == "Space" || code == "ArrowUp" || code == "KeyW" || code == "Enter" {
                         e.prevent_default();
                         if !e.is_auto_repeating() {
@@ -653,7 +746,10 @@ fn App() -> Element {
                         game.write().release();
                     }
                 },
-                onmousedown: move |_| game.write().press(),
+                onmousedown: move |_| {
+                    audio_js("window.pizzaAudio && pizzaAudio.unlock()");
+                    game.write().press();
+                },
                 onmouseup: move |_| game.write().release(),
 
                 div { class: "world", style: "{world_style}",
@@ -714,6 +810,15 @@ fn App() -> Element {
                     }
                     div { class: "chip", "REKORD " span { class: "num", "{best}" } }
                     div { class: "chip", "LEVEL " span { class: "num", "{level}" } }
+                    div {
+                        class: if muted() { "chip sound off" } else { "chip sound" },
+                        title: "Ton an/aus (Taste M)",
+                        onmousedown: move |e: MouseEvent| {
+                            e.stop_propagation();
+                            toggle_mute();
+                        },
+                        if muted() { "TON AUS" } else { "TON AN" }
+                    }
                 }
                 div { class: "danger chip",
                     span { "T-REX" }
@@ -751,7 +856,7 @@ fn App() -> Element {
                     }
                 }
             }
-            p { class: "hint", "Steuerung: Leertaste, Pfeil hoch, W oder Mausklick" }
+            p { class: "hint", "Steuerung: Leertaste, Pfeil hoch, W oder Mausklick · M = Ton an/aus" }
         }
     }
 }

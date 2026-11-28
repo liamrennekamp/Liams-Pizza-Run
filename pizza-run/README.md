@@ -17,6 +17,18 @@ dx serve --platform web --open
 ```
 
 Steuerung: Leertaste / Pfeil hoch / W / Mausklick (kurz = kleiner Sprung, halten = großer Sprung).
+Taste **M** (oder "TON AN/AUS" oben im Spiel) schaltet den Ton stumm.
+
+Schwierigkeit: alle 18 s steigt das Level (max. 9) – schneller, dichtere Hindernisse,
+Doppel-Hürden und Tauben auf Kopfhöhe (darunter am Boden bleiben!). `cargo test` lässt
+einen Bot 3 Minuten spielen und prüft, dass alles schaffbar bleibt.
+
+## Audio
+
+8-Bit-Sound wird komplett live erzeugt (`assets/audio.js`, Web Audio API): Pulswellen,
+Dreieck-Bass und Rausch-Drums wie bei alten Konsolen. Chiptune-Musik in A-Moll, die mit
+jedem Level schneller wird, plus Effekte für Sprung, Landung, Pizza, Treffer, Warnung,
+Level-Up und Game Over. Das Skript wird per `include_str!` in die WASM-Datei eingebettet.
 
 ### Ohne dioxus-cli bauen
 

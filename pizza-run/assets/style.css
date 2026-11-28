@@ -220,3 +220,7 @@ body {
   75% { opacity: 1; }
   100% { transform: translateY(-20px); opacity: 0; }
 }
+
+.sound { cursor: pointer; color: #7ee39a; }
+.sound:hover { border-color: rgba(255, 242, 196, .35); }
+.sound.off { color: #ff6b62; }
