@@ -8,8 +8,8 @@ mod atlas;
 
 // Alle Grafiken stammen aus dem Asset-Sheet; einzelne Sprites werden per
 // CSS-Ausschnitt (background-position) aus dem Sheet herausgeschnitten.
-const SHEET: &str = "/assets/sprites.png";
-const STYLE: &str = "/assets/style.css";
+const SHEET: &str = "assets/sprites.png";
+const STYLE: &str = "assets/style.css";
 
 // ---------- Spielkonstanten ----------
 const W: f64 = 960.0; // Breite des Spielfelds
@@ -126,6 +126,25 @@ fn audio_js(code: &str) -> Option<bool> {
         let _ = code;
         None
     }
+}
+
+/// Volle URL des Sprite-Sheets (relativ zur Seite), damit das Spiel auch in
+/// Unterordnern läuft, z. B. auf GitHub Pages unter /Liams-Pizza-Run/.
+fn sheet_url() -> &'static str {
+    static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    URL.get_or_init(|| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            js_sys::eval(&format!("new URL('{SHEET}', document.baseURI).href"))
+                .ok()
+                .and_then(|v| v.as_string())
+                .unwrap_or_else(|| SHEET.to_string())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            SHEET.to_string()
+        }
+    })
 }
 
 /// Rekord dauerhaft im Browser bzw. in der App speichern (localStorage).
@@ -742,7 +761,7 @@ fn App() -> Element {
     let show_level = running && g.level_flash > 0.0;
     let phase = g.phase;
     let hits = g.hits;
-    let sheet_var = format!("--sheet:url({SHEET});");
+    let sheet_var = format!("--sheet:url('{}');", sheet_url());
     drop(g);
 
     rsx! {

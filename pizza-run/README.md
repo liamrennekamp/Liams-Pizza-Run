@@ -67,5 +67,9 @@ ob die App „aus unbekannten Quellen“ installiert werden darf.
 ### Web-App für iPhone (und Android)
 
 `dist/` ist eine installierbare Web-App (Manifest, Icons, Service Worker für offline).
-Den Ordner auf einen beliebigen HTTPS-Webspace legen (z. B. GitHub Pages, Netlify,
-itch.io). Freunde öffnen den Link in Safari → Teilen → „Zum Home-Bildschirm“.
+Live unter **https://liamrennekamp.github.io/Liams-Pizza-Run/** – Freunde öffnen den Link
+in Safari → Teilen → „Zum Home-Bildschirm“. Updates veröffentlichen:
+
+```bash
+./deploy-pages.sh               # baut dist/ und schiebt es auf den Branch gh-pages
+```

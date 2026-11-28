@@ -44,7 +44,7 @@ cat > dist/index.html <<'HTML'
     const w = innerWidth, h = innerHeight, root = document.documentElement;
     const small = h < 640 || w < 760;
     root.classList.toggle("compact", small);
-    root.classList.toggle("portrait", small && h > w);
+    root.classList.toggle("portrait", small && h > w && matchMedia("(pointer: coarse)").matches);
     root.style.setProperty("--fit", small
       ? Math.min(w / 960, h / 420)
       : Math.min(1.6, (w - 32) / 980, (h - 40) / 560));
