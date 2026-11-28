@@ -23,9 +23,16 @@ cat > dist/index.html <<'HTML'
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Pizza Run – Lauf vor dem T-Rex!</title>
+<title>Pizza Run – Lauf vor dem T-Rex davon!</title>
 <meta name="description" content="Hilf Gigi, die Pizza zu liefern – und lass dich nicht vom T-Rex fressen!">
 <meta name="theme-color" content="#0b1020">
+<!-- Link-Vorschau (WhatsApp, iMessage, Discord …) -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Pizza Run – Lauf vor dem T-Rex davon!">
+<meta property="og:description" content="Hilf Gigi, die Pizza zu liefern – und lass dich nicht vom T-Rex fressen!">
+<meta property="og:url" content="https://liamrennekamp.github.io/Liams-Pizza-Run/">
+<meta property="og:image" content="https://liamrennekamp.github.io/Liams-Pizza-Run/assets/icon-512.png">
+<meta name="twitter:card" content="summary">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
