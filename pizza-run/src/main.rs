@@ -35,7 +35,12 @@ const SPEED_START: f64 = 420.0;
 const SPEED_GAIN: f64 = 11.0; // Beschleunigung pro Sekunde
 const SPEED_MAX: f64 = 920.0;
 const LEVEL_TIME: f64 = 18.0; // alle 18 s ein Level höher
-const MAX_LEVEL: u32 = 9;
+const MAX_LEVEL: u32 = 10;
+/// Wer Level 10 übersteht (3 Minuten), hat die Pizza geliefert und gewinnt.
+const FINISH_TIME: f64 = MAX_LEVEL as f64 * LEVEL_TIME;
+const WIN_BONUS: u32 = 500;
+/// Nach so vielen Sekunden Abspann erscheint der "Geschafft"-Bildschirm
+const WIN_SCREEN_DELAY: f64 = 2.2;
 
 // ---------- Sprites aus dem Asset-Sheet ----------
 #[derive(Clone, Copy)]
@@ -120,6 +125,7 @@ enum Sfx {
     Hit,
     Warn,
     LevelUp,
+    Win,
     GameOver,
 }
 
@@ -192,6 +198,7 @@ fn play_sound(e: Sfx, level: u32) {
         Sfx::Warn => "warn",
         Sfx::LevelUp => "levelup",
         Sfx::GameOver => "gameover",
+        Sfx::Win => "win",
     };
     audio_js(&format!("window.pizzaAudio && pizzaAudio.play('{name}')"));
     match e {
@@ -202,7 +209,7 @@ fn play_sound(e: Sfx, level: u32) {
         Sfx::LevelUp => {
             audio_js(&format!("window.pizzaAudio && pizzaAudio.tempo({:.2})", 1.0 + 0.06 * (level as f64 - 1.0)));
         }
-        Sfx::GameOver => {
+        Sfx::GameOver | Sfx::Win => {
             audio_js("window.pizzaAudio && pizzaAudio.music(false)");
         }
         _ => {}
@@ -215,6 +222,8 @@ enum Phase {
     Start,
     Running,
     Over,
+    /// Level 10 geschafft: kurzer Abspann, dann der "Geschafft"-Bildschirm
+    Won,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -291,6 +300,10 @@ struct Game {
     hits: u32,
     best: u32,
     over_timer: f64,
+    won_timer: f64,
+    bonus: u32,
+    /// Endstand beim Zieleinlauf (im Abspann läuft der Kurier weiter, die Punkte nicht)
+    final_score: Option<u32>,
     level: u32,
     level_flash: f64,
     warned: bool,
@@ -339,6 +352,9 @@ impl Game {
             hits: 0,
             best,
             over_timer: 0.0,
+            won_timer: 0.0,
+            bonus: 0,
+            final_score: None,
             level: 1,
             level_flash: 0.0,
             warned: false,
@@ -347,7 +363,7 @@ impl Game {
     }
 
     fn score(&self) -> u32 {
-        (self.dist / 30.0) as u32 + self.pizza_count * 25
+        self.final_score.unwrap_or((self.dist / 30.0) as u32 + self.pizza_count * 25 + self.bonus)
     }
 
     /// Springen / Starten / Neustarten
@@ -362,6 +378,13 @@ impl Game {
                     self.vy = JUMP_V;
                     self.on_ground = false;
                     self.events.push(Sfx::Jump);
+                }
+            }
+            Phase::Won => {
+                if self.won_timer > WIN_SCREEN_DELAY + 0.8 {
+                    *self = Game::new(self.best);
+                    self.phase = Phase::Running;
+                    self.events.push(Sfx::Start);
                 }
             }
             Phase::Over => {
@@ -403,10 +426,14 @@ impl Game {
                 self.gap = (self.gap - 260.0 * dt).max(-70.0);
                 return;
             }
+            Phase::Won => self.won_timer += dt,
             Phase::Running => {}
         }
+        let won = self.phase == Phase::Won;
 
-        self.run_time += dt;
+        if !won {
+            self.run_time += dt;
+        }
         self.speed = (SPEED_START + self.run_time * SPEED_GAIN).min(SPEED_MAX);
         let eff = if self.stumble > 0.0 { self.speed * 0.5 } else { self.speed };
         self.level_flash = (self.level_flash - dt).max(0.0);
@@ -417,6 +444,24 @@ impl Game {
             self.events.push(Sfx::LevelUp);
         }
         self.stumble = (self.stumble - dt).max(0.0);
+
+        // Ziel erreicht: Level 10 überstanden → gewonnen!
+        if !won && self.run_time >= FINISH_TIME {
+            self.phase = Phase::Won;
+            self.won_timer = 0.0;
+            self.bonus = WIN_BONUS;
+            self.level_flash = 0.0;
+            self.stumble = 0.0;
+            self.events.push(Sfx::Win);
+            self.final_score = Some(self.score());
+            self.best = self.best.max(self.score());
+            // restliche Hindernisse vor dir fliegen im hohen Bogen davon
+            for o in self.obstacles.iter_mut().filter(|o| !o.hit && o.x > PLAYER_X) {
+                o.hit = true;
+                o.fly_vy = 500.0 + (o.id % 5) as f64 * 60.0;
+            }
+            return;
+        }
 
         self.dist += eff * dt;
 
@@ -458,7 +503,7 @@ impl Game {
                 let ox2 = o.x + s.w() - inset;
                 let obottom = GROUND_Y - o.alt;
                 let otop = obottom - s.h() + 3.0 * PX;
-                if px2 > ox1 && px1 < ox2 && pbottom > otop && ptop < obottom {
+                if !won && px2 > ox1 && px1 < ox2 && pbottom > otop && ptop < obottom {
                     o.hit = true;
                     o.fly_vy = 650.0;
                     got_hit = true;
@@ -494,7 +539,7 @@ impl Game {
 
         // Neue Hindernisse / Pizzen erzeugen
         self.spawn_in -= eff * dt;
-        if self.spawn_in <= 0.0 {
+        if !won && self.spawn_in <= 0.0 {
             let lvl = self.level as f64;
             let x0 = W + 40.0;
             let kind = if self.level >= 2 && rand() < 0.22 { Kind::Pigeon } else { Kind::random() };
@@ -516,6 +561,12 @@ impl Game {
                 let y = if rand() < 0.5 { 30.0 } else { 130.0 + rand() * 40.0 };
                 self.pizzas.push(Pizza { id, x: x0 + self.spawn_in * 0.5, y });
             }
+        }
+
+        // Gewonnen: der T-Rex gibt erschöpft auf und fällt zurück
+        if won {
+            self.gap += 160.0 * dt;
+            return;
         }
 
         // Der T-Rex: holt bei Treffern auf, fällt sonst langsam zurück
@@ -558,6 +609,7 @@ struct Hud {
     danger: u32,
     show_level: bool,
     close_call: bool,
+    win_screen: bool,
 }
 
 impl Hud {
@@ -568,13 +620,14 @@ impl Hud {
         Hud {
             phase: g.phase,
             score,
-            best: g.best.max(if g.phase == Phase::Over { score } else { 0 }),
+            best: g.best.max(if g.phase == Phase::Running { 0 } else { score }),
             pizzas: g.pizza_count,
             hits: g.hits,
             level: g.level,
             danger,
             show_level: running && g.level_flash > 0.0,
             close_call: running && danger < 35,
+            win_screen: g.phase == Phase::Won && g.won_timer > WIN_SCREEN_DELAY,
         }
     }
 
@@ -585,6 +638,7 @@ impl Hud {
             || self.pizzas != o.pizzas
             || self.show_level != o.show_level
             || self.close_call != o.close_call
+            || self.win_screen != o.win_screen
     }
 }
 
@@ -620,7 +674,7 @@ fn App() -> Element {
                             (std::mem::take(&mut g.events), g.level, g.best)
                         };
                         for e in events {
-                            if e == Sfx::GameOver {
+                            if e == Sfx::GameOver || e == Sfx::Win {
                                 save_best(best);
                             }
                             play_sound(e, level);
@@ -650,6 +704,8 @@ fn App() -> Element {
     let bar_style = format!("width:{}%;background-color:{danger_color};", h.danger);
     let pizza_icon = Sprite::new(atlas::PIZZA.0, atlas::PIZZA.1, atlas::PIZZA.2, atlas::PIZZA.3, 1.0)
         .style(0.0, 0.0, "position:relative;display:inline-block;vertical-align:middle;");
+    let win_icon = Sprite::new(atlas::PIZZA.0, atlas::PIZZA.1, atlas::PIZZA.2, atlas::PIZZA.3, 4.0)
+        .style(0.0, 0.0, "position:relative;display:block;margin:0 auto 10px;");
     let sheet_var = format!("--sheet:url('{}');", sheet_url());
     let (g_key, g_up, g_down) = (game.clone(), game.clone(), game.clone());
     let g_cancel = game.clone();
@@ -708,7 +764,7 @@ fn App() -> Element {
                         span { class: "num", "x{h.pizzas}" }
                     }
                     div { class: "chip", "REKORD " span { class: "num", "{h.best}" } }
-                    div { class: "chip", "LEVEL " span { class: "num", "{h.level}" } }
+                    div { class: "chip", "LEVEL " span { class: "num", "{h.level}/{MAX_LEVEL}" } }
                     div {
                         class: if muted() { "chip sound off" } else { "chip sound" },
                         title: "Ton an/aus (Taste M)",
@@ -724,7 +780,9 @@ fn App() -> Element {
                     div { class: "bar", div { class: "fill", style: "{bar_style}" } }
                 }
                 if h.show_level {
-                    div { class: "levelup", "LEVEL {h.level}!" }
+                    div { class: "levelup",
+                        if h.level == MAX_LEVEL { "LETZTES LEVEL!" } else { "LEVEL {h.level}!" }
+                    }
                 }
                 if h.close_call {
                     div { class: "warn", "!! DER T-REX IST DIR DICHT AUF DEN FERSEN !!" }
@@ -736,11 +794,27 @@ fn App() -> Element {
                         div { class: "panel",
                             h2 { "PIZZA RUN" }
                             p { "Liefere die Pizza – und lass dich nicht fressen!" }
+                            p { class: "small goal", "Überstehe alle {MAX_LEVEL} Level, dann ist die Pizza geliefert!" }
                             p { class: "small", "LEERTASTE / ↑ / KLICK / TIPPEN = SPRINGEN" }
                             p { class: "small", "Kurz tippen = kleiner Sprung, halten = großer Sprung" }
                             p { class: "small", "Jede Hürde, die du triffst, lässt den T-Rex aufholen." }
                             p { class: "small", "Vorsicht vor Tauben – unter ihnen bleibst du besser am Boden!" }
                             p { class: "blinktext", "TIPPEN ODER LEERTASTE ZUM STARTEN" }
+                        }
+                    }
+                }
+                if h.win_screen {
+                    div { class: "overlay win",
+                        div { class: "panel",
+                            div { class: "spr winicon", style: "{win_icon}" }
+                            h2 { class: "gold", "GESCHAFFT!" }
+                            p { "Die Pizza ist geliefert – der T-Rex gibt auf!" }
+                            p { "Punkte: {h.score}   Pizzen: {h.pizzas}   Treffer: {h.hits}" }
+                            p { class: "small", "inkl. {WIN_BONUS} Liefer-Bonus · Rekord: {h.best}" }
+                            if h.hits == 0 {
+                                p { class: "perfect", "PERFEKT – KEIN EINZIGER TREFFER!" }
+                            }
+                            p { class: "blinktext", "TIPPEN FÜR NEUE RUNDE" }
                         }
                     }
                 }
@@ -775,7 +849,7 @@ mod tests {
         let mut doubles = 0;
         let mut seen = std::collections::HashSet::new();
         let mut max_level = 1;
-        while g.run_time < 180.0 && g.phase == Phase::Running {
+        while g.run_time < FINISH_TIME + 10.0 && g.phase == Phase::Running {
             let front = PLAYER_X + 22.0 * PX;
             let trigger = g.speed * 0.13 + 12.0;
             let pigeon_near = g.obstacles.iter().any(|o| {
@@ -808,5 +882,21 @@ mod tests {
         assert!(pigeons > 0, "keine Tauben");
         assert!(doubles > 0, "keine Doppel-Hindernisse");
         assert!(g.run_time > 60.0, "selbst ein guter Bot stirbt zu früh – unfair");
+        assert!(max_level == MAX_LEVEL, "Level 10 nicht erreicht");
+        assert!(g.phase == Phase::Won, "ein perfekter Bot sollte das Ziel erreichen");
+        assert!(g.score() >= WIN_BONUS, "Liefer-Bonus fehlt");
+
+        // Abspann: keine Treffer mehr, T-Rex fällt zurück, Neustart erst nach dem Bildschirm
+        let gap = g.gap;
+        g.press();
+        assert!(g.phase == Phase::Won, "Neustart darf nicht sofort passieren");
+        for _ in 0..(60.0 * (WIN_SCREEN_DELAY + 1.0)) as usize {
+            g.update(dt);
+        }
+        assert!(g.gap > gap + 200.0, "T-Rex fällt nicht zurück");
+        assert_eq!(g.hits, 0);
+        assert!(g.score() <= g.best, "Punkte laufen im Abspann weiter");
+        g.press();
+        assert!(g.phase == Phase::Running && g.level == 1 && g.best >= WIN_BONUS, "Neustart nach Sieg klappt nicht");
     }
 }

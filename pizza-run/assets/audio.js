@@ -105,6 +105,17 @@
     },
     warn(t) { tone(0.5, 880, 880, t, 0.06, 0.09); tone(0.5, 880, 880, t + 0.11, 0.06, 0.09); },
     levelup(t) { arp([72, 76, 79, 84, 79, 84, 88], t, 0.06, 0.25, 0.15); },
+    win(t) {
+      // Sieger-Fanfare: Auftakt, Dur-Lauf, langer Schlussakkord
+      arp([67, 67, 67], t, 0.11, 0.25, 0.15, 0.09);
+      arp([72, 76, 79, 84], t + 0.36, 0.13, 0.25, 0.16, 0.12);
+      tone(0.25, midi(88), midi(88), t + 0.9, 0.9, 0.15);
+      tone(0.125, midi(84), midi(84), t + 0.9, 0.9, 0.08);
+      tone(0.5, midi(79), midi(79), t + 0.9, 0.9, 0.06);
+      tone("triangle", midi(48), midi(48), t + 0.36, 0.5, 0.3);
+      tone("triangle", midi(36), midi(36), t + 0.9, 0.9, 0.32);
+      [0, 0.36, 0.62, 0.9].forEach((d) => noise(t + d, 0.1, 0.12, 6000, "highpass"));
+    },
     gameover(t) {
       // Brüllen + absteigende Melodie
       tone("sawtooth", 120, 45, t, 0.7, 0.18);

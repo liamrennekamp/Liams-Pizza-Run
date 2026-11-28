@@ -273,7 +273,8 @@ impl Renderer {
         let l = self.layers.as_ref().unwrap();
         let k = self.k;
         let t = g.time;
-        let running = g.phase == Phase::Running;
+        // Im Sieg-Abspann läuft der Kurier einfach weiter
+        let running = g.phase == Phase::Running || g.phase == Phase::Won;
 
         // Wackeln bei Treffern
         let shake_x = (t * 90.0).sin() * g.shake * 18.0;
@@ -455,6 +456,25 @@ impl Renderer {
             let _ = ctx.fill_text("AUTSCH!", x + 2.0, y + 2.0);
             ctx.set_fill_style_str("#ffe8a1");
             let _ = ctx.fill_text("AUTSCH!", x, y);
+        }
+
+        // --- Konfetti im Sieg-Abspann ---
+        if g.phase == Phase::Won {
+            const COLS: [&str; 6] = ["#ffd56b", "#e95b57", "#75d08a", "#6bb8ff", "#ff8fd0", "#fff2c4"];
+            let wt = g.won_timer;
+            for i in 0..90u32 {
+                let fi = i as f64;
+                let speed = 70.0 + (i * 37 % 60) as f64;
+                let start = (i * 13 % 30) as f64 / 10.0 * 0.4;
+                if wt < start {
+                    continue;
+                }
+                let y = -12.0 + ((wt - start) * speed + (i * 53 % 120) as f64) % 470.0 - 40.0;
+                let x = ((i * 97 + 13) % 960) as f64 + (wt * (1.5 + fi % 3.0) + fi).sin() * 18.0;
+                let flip = ((wt * (4.0 + fi % 5.0) + fi).sin()).abs();
+                ctx.set_fill_style_str(COLS[(i % 6) as usize]);
+                ctx.fill_rect(self.snap(x), self.snap(y), 7.0, (10.0 * flip).max(1.5));
+            }
         }
 
         // --- Bildschirm-Effekte (wackeln nicht mit) ---

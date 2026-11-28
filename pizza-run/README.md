@@ -19,9 +19,10 @@ dx serve --platform web --open
 Steuerung: Leertaste / Pfeil hoch / W / Mausklick (kurz = kleiner Sprung, halten = großer Sprung).
 Taste **M** (oder "TON AN/AUS" oben im Spiel) schaltet den Ton stumm.
 
-Schwierigkeit: alle 18 s steigt das Level (max. 9) – schneller, dichtere Hindernisse,
+Schwierigkeit: alle 18 s steigt das Level – wer Level 10 übersteht (3 Minuten), gewinnt
+(„GESCHAFFT!“-Bildschirm mit Konfetti, Fanfare und 500 Liefer-Bonus). Pro Level wird es schneller, mit dichteren Hindernissen,
 Doppel-Hürden und Tauben auf Kopfhöhe (darunter am Boden bleiben!). `cargo test` lässt
-einen Bot 3 Minuten spielen und prüft, dass alles schaffbar bleibt.
+einen Bot alle 10 Level spielen und prüft, dass das Ziel schaffbar bleibt.
 
 ## Audio
 

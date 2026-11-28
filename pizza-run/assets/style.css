@@ -248,3 +248,12 @@ html.compact, html.compact body { overflow: hidden; overscroll-behavior: none; }
 }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 html.portrait .rotate { display: flex; }
+
+/* ---------- Gewonnen ---------- */
+.overlay.win { background: radial-gradient(ellipse at center, rgba(30, 20, 50, .45), rgba(8, 12, 30, .8)); }
+.overlay h2.gold { color: #ffd56b; animation: cheer .9s ease-in-out infinite alternate; }
+@keyframes cheer { from { transform: scale(1); } to { transform: scale(1.07); } }
+.winicon { animation: spin 2.4s ease-in-out infinite; filter: drop-shadow(0 0 10px rgba(255, 205, 90, .7)); }
+@keyframes spin { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
+.overlay p.perfect { color: #7ee39a; font-size: 11px; }
+.overlay p.small.goal { color: #ffd56b; }
