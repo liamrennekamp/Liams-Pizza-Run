@@ -61,7 +61,9 @@ Die App ist ein Vollbild-WebView (`android/src/de/pizzarun/MainActivity.java`), 
 aus dem APK lädt; läuft offline. Signierschlüssel: `~/.android/pizzarun-release.jks`
 (+ `.pass`) – **gut aufheben**, Updates gehen nur mit demselben Schlüssel.
 
-APK weitergeben (z. B. per WhatsApp/Telegram/Drive). Beim Öffnen fragt Android einmal,
+Neueste APK zum Herunterladen: **https://github.com/liamrennekamp/Liams-Pizza-Run/releases/latest**
+(neue Version: `./android/build-apk.sh`, dann `gh release create v1.0.X PizzaRun.apk`).
+Oder die APK direkt weitergeben (z. B. per WhatsApp/Telegram/Drive). Beim Öffnen fragt Android einmal,
 ob die App „aus unbekannten Quellen“ installiert werden darf.
 
 ### Web-App für iPhone (und Android)
