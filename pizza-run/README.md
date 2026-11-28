@@ -27,7 +27,7 @@ python3 -m http.server 8080 --directory dist
 
 ## Grafik
 
-Alle Sprites stammen aus `assets/sprites.svg` (Pixel-Art mit transparentem Hintergrund
+Alle Sprites stammen aus `assets/sprites.png` (Pixel-Art, RGBA mit transparentem Hintergrund
 und Alphawerten für Lichtkanten, Schatten, Fenster- und Neon-Leuchten). Das Sheet und
 `src/atlas.rs` werden von `tools/gen_sprites.py` erzeugt – Grafiken dort ändern, dann
 `./build.sh` ausführen. `assets/pixel-pizza-assets.svg` ist die ursprüngliche Vorlage.

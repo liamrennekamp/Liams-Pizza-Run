@@ -8,7 +8,7 @@ mod atlas;
 
 // Alle Grafiken stammen aus dem Asset-Sheet; einzelne Sprites werden per
 // CSS-Ausschnitt (background-position) aus dem Sheet herausgeschnitten.
-const SHEET: &str = "/assets/sprites.svg";
+const SHEET: &str = "/assets/sprites.png";
 const STYLE: &str = "/assets/style.css";
 
 // ---------- Spielkonstanten ----------
@@ -18,11 +18,16 @@ const PLAYER_X: f64 = 300.0; // feste x-Position des Lieferanten
 const GRAVITY: f64 = 2600.0;
 const JUMP_V: f64 = 980.0;
 const SHORT_HOP_V: f64 = 430.0; // kurzes Antippen = kleiner Sprung
-const GAP_START: f64 = 190.0; // Startabstand zum T-Rex
-const GAP_MAX: f64 = 240.0;
-const GAP_RECOVER: f64 = 7.0; // Pixel pro Sekunde, die man zurückgewinnt
-const HIT_PENALTY: f64 = 70.0; // so viel holt der T-Rex pro Treffer auf
-const PIZZA_BONUS: f64 = 18.0;
+const GAP_START: f64 = 170.0; // Startabstand zum T-Rex
+const GAP_MAX: f64 = 230.0;
+const GAP_RECOVER: f64 = 5.0; // Pixel pro Sekunde, die man zurückgewinnt (sinkt pro Level)
+const HIT_PENALTY: f64 = 80.0; // so viel holt der T-Rex pro Treffer auf
+const PIZZA_BONUS: f64 = 14.0;
+const SPEED_START: f64 = 420.0;
+const SPEED_GAIN: f64 = 11.0; // Beschleunigung pro Sekunde
+const SPEED_MAX: f64 = 920.0;
+const LEVEL_TIME: f64 = 18.0; // alle 18 s ein Level höher
+const MAX_LEVEL: u32 = 9;
 
 // ---------- Sprites aus dem Asset-Sheet ----------
 #[derive(Clone, Copy)]
@@ -83,6 +88,7 @@ const BARRIER: Sprite = spr(atlas::BARRIER);
 const HYDRANT: Sprite = spr(atlas::HYDRANT);
 const CONE: Sprite = spr(atlas::CONE);
 const PIZZA: Sprite = spr(atlas::PIZZA);
+const PIGEON: [Sprite; 2] = [spr(atlas::PIGEON_0), spr(atlas::PIGEON_1)];
 const LAMP: Sprite = spr(atlas::LAMP);
 const SKYLINE_FAR: Sprite = spr(atlas::SKYLINE_FAR);
 const CITY: Sprite = spr(atlas::CITY);
@@ -109,6 +115,7 @@ enum Kind {
     Barrier,
     Hydrant,
     Cone,
+    Pigeon,
 }
 
 impl Kind {
@@ -118,8 +125,10 @@ impl Kind {
             Kind::Barrier => BARRIER,
             Kind::Hydrant => HYDRANT,
             Kind::Cone => CONE,
+            Kind::Pigeon => PIGEON[0],
         }
     }
+    /// zufälliges Boden-Hindernis
     fn random() -> Kind {
         let r = rand();
         if r < 0.3 {
@@ -139,6 +148,7 @@ struct Obstacle {
     id: u64,
     kind: Kind,
     x: f64,
+    alt: f64, // Flughöhe (0 = am Boden)
     hit: bool,
     fly_y: f64,
     fly_vy: f64,
@@ -173,10 +183,28 @@ struct Game {
     hits: u32,
     best: u32,
     over_timer: f64,
+    level: u32,
+    level_flash: f64,
 }
 
+#[cfg(target_arch = "wasm32")]
 fn rand() -> f64 {
     js_sys::Math::random()
+}
+
+/// Für Tests auf dem Rechner (ohne Browser): einfacher Pseudo-Zufall
+#[cfg(not(target_arch = "wasm32"))]
+fn rand() -> f64 {
+    use std::cell::Cell;
+    thread_local!(static SEED: Cell<u64> = const { Cell::new(0x2545_F491_4F6C_DD1D) });
+    SEED.with(|s| {
+        let mut x = s.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        s.set(x);
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    })
 }
 
 impl Game {
@@ -185,7 +213,7 @@ impl Game {
             phase: Phase::Start,
             time: 0.0,
             run_time: 0.0,
-            speed: 380.0,
+            speed: SPEED_START,
             dist: 0.0,
             height: 0.0,
             vy: 0.0,
@@ -201,6 +229,8 @@ impl Game {
             hits: 0,
             best,
             over_timer: 0.0,
+            level: 1,
+            level_flash: 0.0,
         }
     }
 
@@ -239,6 +269,11 @@ impl Game {
         self.next_id
     }
 
+    fn push_obstacle(&mut self, kind: Kind, x: f64, alt: f64) {
+        let id = self.id();
+        self.obstacles.push(Obstacle { id, kind, x, alt, hit: false, fly_y: 0.0, fly_vy: 0.0, rot: 0.0 });
+    }
+
     fn update(&mut self, dt: f64) {
         self.time += dt;
         self.shake = (self.shake - dt).max(0.0);
@@ -255,8 +290,14 @@ impl Game {
         }
 
         self.run_time += dt;
-        self.speed = (380.0 + self.run_time * 9.0).min(760.0);
-        let eff = if self.stumble > 0.0 { self.speed * 0.55 } else { self.speed };
+        self.speed = (SPEED_START + self.run_time * SPEED_GAIN).min(SPEED_MAX);
+        let eff = if self.stumble > 0.0 { self.speed * 0.5 } else { self.speed };
+        self.level_flash = (self.level_flash - dt).max(0.0);
+        let level = (1 + (self.run_time / LEVEL_TIME) as u32).min(MAX_LEVEL);
+        if level > self.level {
+            self.level = level;
+            self.level_flash = 1.6;
+        }
         self.stumble = (self.stumble - dt).max(0.0);
 
         self.dist += eff * dt;
@@ -282,6 +323,9 @@ impl Game {
         let mut got_hit = false;
         for o in self.obstacles.iter_mut() {
             o.x -= eff * dt;
+            if o.kind == Kind::Pigeon && !o.hit {
+                o.x -= 70.0 * dt; // Tauben fliegen dir entgegen
+            }
             let s = o.kind.sprite();
             if o.hit {
                 // weggeschleudertes Hindernis
@@ -290,10 +334,12 @@ impl Game {
                 o.x += eff * 0.7 * dt;
                 o.rot += 540.0 * dt;
             } else {
-                let ox1 = o.x + 2.0 * PX;
-                let ox2 = o.x + s.w() - 2.0 * PX;
-                let otop = GROUND_Y - s.h() + 3.0 * PX;
-                if px2 > ox1 && px1 < ox2 && pbottom > otop && ptop < GROUND_Y {
+                let inset = if o.kind == Kind::Pigeon { 3.0 * PX } else { 2.0 * PX };
+                let ox1 = o.x + inset;
+                let ox2 = o.x + s.w() - inset;
+                let obottom = GROUND_Y - o.alt;
+                let otop = obottom - s.h() + 3.0 * PX;
+                if px2 > ox1 && px1 < ox2 && pbottom > otop && ptop < obottom {
                     o.hit = true;
                     o.fly_vy = 650.0;
                     got_hit = true;
@@ -303,7 +349,7 @@ impl Game {
         if got_hit {
             self.hits += 1;
             self.gap -= HIT_PENALTY;
-            self.stumble = 0.7;
+            self.stumble = 0.8;
             self.shake = 0.3;
         }
         self.obstacles.retain(|o| o.x > -200.0 && o.fly_y > -400.0);
@@ -328,28 +374,33 @@ impl Game {
         // Neue Hindernisse / Pizzen erzeugen
         self.spawn_in -= eff * dt;
         if self.spawn_in <= 0.0 {
-            let id = self.id();
-            self.obstacles.push(Obstacle {
-                id,
-                kind: Kind::random(),
-                x: W + 40.0,
-                hit: false,
-                fly_y: 0.0,
-                fly_vy: 0.0,
-                rot: 0.0,
-            });
-            // Abstand wächst mit der Geschwindigkeit, damit es fair bleibt
-            self.spawn_in = self.speed * (1.05 + rand() * 1.1) + 120.0;
+            let lvl = self.level as f64;
+            let x0 = W + 40.0;
+            let kind = if self.level >= 2 && rand() < 0.22 { Kind::Pigeon } else { Kind::random() };
+            let alt = if kind == Kind::Pigeon { 100.0 + rand() * 18.0 } else { 0.0 };
+            self.push_obstacle(kind, x0, alt);
+            // Ab Level 2: Doppel-Hindernisse, die einen vollen Sprung brauchen
+            let mut extra = 0.0;
+            if kind != Kind::Pigeon && self.level >= 2 && rand() < (0.08 + 0.04 * lvl).min(0.35) {
+                let x2 = x0 + kind.sprite().w() + 34.0 + rand() * 30.0;
+                self.push_obstacle(Kind::random(), x2, 0.0);
+                extra = x2 - x0;
+            }
+            // Abstand schrumpft mit dem Level, bleibt aber immer schaffbar
+            let tight = (1.0 - 0.05 * (lvl - 1.0)).max(0.65);
+            let gap = (self.speed * (0.75 + rand() * 0.8) * tight + 110.0).max(self.speed * 0.95 + 80.0);
+            self.spawn_in = extra + gap;
             if rand() < 0.5 {
                 let id = self.id();
-                let y = if rand() < 0.5 { 30.0 } else { 120.0 + rand() * 40.0 };
-                self.pizzas.push(Pizza { id, x: W + 40.0 + self.spawn_in * 0.5, y });
+                let y = if rand() < 0.5 { 30.0 } else { 130.0 + rand() * 40.0 };
+                self.pizzas.push(Pizza { id, x: x0 + self.spawn_in * 0.5, y });
             }
         }
 
         // Der T-Rex: holt bei Treffern auf, fällt sonst langsam zurück
         if self.stumble <= 0.0 {
-            self.gap = (self.gap + GAP_RECOVER * dt).min(GAP_MAX);
+            let recover = GAP_RECOVER * (1.0 - 0.08 * (self.level as f64 - 1.0)).max(0.3);
+            self.gap = (self.gap + recover * dt).min(GAP_MAX);
         }
         if self.gap <= 0.0 {
             self.phase = Phase::Over;
@@ -471,14 +522,15 @@ fn App() -> Element {
             } else {
                 String::new()
             };
-            let sc = (1.0 - o.fly_y / 200.0).clamp(0.0, 1.0);
+            let s = if o.kind == Kind::Pigeon { PIGEON[((t * 9.0) as usize + o.id as usize) % 2] } else { s };
+            let sc = (1.0 - (o.fly_y + o.alt) / 200.0).clamp(0.0, 1.0);
             let sw = s.w() * 1.15 * sc;
             let shadow = format!(
                 "left:{:.1}px;top:{:.1}px;width:{sw:.1}px;opacity:{sc:.2};",
                 o.x + s.w() / 2.0 - sw / 2.0,
                 GROUND_Y - 5.0
             );
-            (o.id, s.style(o.x, stand_top(s, GROUND_Y) - o.fly_y, &extra), shadow)
+            (o.id, s.style(o.x, stand_top(s, GROUND_Y - o.alt) - o.fly_y, &extra), shadow)
         })
         .collect();
 
@@ -567,6 +619,8 @@ fn App() -> Element {
     );
     let show_ouch = g.stumble > 0.0 && running;
     let close_call = running && danger < 35.0;
+    let level = g.level;
+    let show_level = running && g.level_flash > 0.0;
     let phase = g.phase;
     let hits = g.hits;
     let sheet_var = format!("--sheet:url({SHEET});");
@@ -659,10 +713,14 @@ fn App() -> Element {
                         span { class: "num", "x{pizza_count}" }
                     }
                     div { class: "chip", "REKORD " span { class: "num", "{best}" } }
+                    div { class: "chip", "LEVEL " span { class: "num", "{level}" } }
                 }
                 div { class: "danger chip",
                     span { "T-REX" }
                     div { class: "bar", div { class: "fill", style: "{bar_style}" } }
+                }
+                if show_level {
+                    div { class: "levelup", "LEVEL {level}!" }
                 }
                 if close_call {
                     div { class: "warn", "!! DER T-REX IST DIR DICHT AUF DEN FERSEN !!" }
@@ -677,6 +735,7 @@ fn App() -> Element {
                             p { class: "small", "LEERTASTE / ↑ / KLICK = SPRINGEN" }
                             p { class: "small", "Kurz tippen = kleiner Sprung, halten = großer Sprung" }
                             p { class: "small", "Jede Hürde, die du triffst, lässt den T-Rex aufholen." }
+                            p { class: "small", "Vorsicht vor Tauben – unter ihnen bleibst du besser am Boden!" }
                             p { class: "blinktext", "DRÜCKE LEERTASTE ZUM STARTEN" }
                         }
                     }
@@ -686,7 +745,7 @@ fn App() -> Element {
                         div { class: "panel",
                             h2 { class: "red", "GEFRESSEN!" }
                             p { "Punkte: {score}   Pizzen: {pizza_count}   Treffer: {hits}" }
-                            p { "Rekord: {best}" }
+                            p { "Level: {level}   Rekord: {best}" }
                             p { class: "blinktext", "LEERTASTE FÜR NEUEN VERSUCH" }
                         }
                     }
@@ -694,5 +753,56 @@ fn App() -> Element {
             }
             p { class: "hint", "Steuerung: Leertaste, Pfeil hoch, W oder Mausklick" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ein einfacher Bot spielt 3 Minuten: springt vor Boden-Hindernissen,
+    /// bleibt unter Tauben am Boden. Prüft Level, Tempo und Fairness.
+    #[test]
+    fn bot_playthrough() {
+        let mut g = Game::new(0);
+        g.press();
+        let dt = 1.0 / 60.0;
+        let mut pigeons = 0;
+        let mut doubles = 0;
+        let mut seen = std::collections::HashSet::new();
+        let mut max_level = 1;
+        while g.run_time < 180.0 && g.phase == Phase::Running {
+            let front = PLAYER_X + 22.0 * PX;
+            let trigger = g.speed * 0.13 + 12.0;
+            let pigeon_near = g.obstacles.iter().any(|o| {
+                o.kind == Kind::Pigeon && !o.hit && o.x - front < g.speed * 0.45 && o.x + o.kind.sprite().w() > PLAYER_X
+            });
+            let ground_near = g.obstacles.iter().any(|o| {
+                o.kind != Kind::Pigeon && !o.hit && o.x - front > -4.0 && o.x - front < trigger
+            });
+            if g.on_ground && ground_near && !pigeon_near {
+                g.press();
+            }
+            for o in &g.obstacles {
+                if seen.insert(o.id) {
+                    if o.kind == Kind::Pigeon {
+                        pigeons += 1;
+                    }
+                    if g.obstacles.iter().any(|p| p.id != o.id && (p.x - o.x).abs() < 160.0 && p.kind != Kind::Pigeon && o.kind != Kind::Pigeon) {
+                        doubles += 1;
+                    }
+                }
+            }
+            g.update(dt);
+            max_level = max_level.max(g.level);
+        }
+        println!(
+            "Zeit {:.0}s, Level {}, Tempo {:.0}, Hindernisse {}, Tauben {}, Doppel {}, Treffer {}, Punkte {}",
+            g.run_time, max_level, g.speed, seen.len(), pigeons, doubles, g.hits, g.score()
+        );
+        assert!(max_level >= 5, "Level steigt nicht");
+        assert!(pigeons > 0, "keine Tauben");
+        assert!(doubles > 0, "keine Doppel-Hindernisse");
+        assert!(g.run_time > 60.0, "selbst ein guter Bot stirbt zu früh – unfair");
     }
 }

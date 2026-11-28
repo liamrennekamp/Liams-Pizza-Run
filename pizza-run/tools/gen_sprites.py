@@ -2,15 +2,17 @@
 """Erzeugt das Sprite-Sheet für Pizza Run.
 
 Ausgabe:
-  assets/sprites.svg  – Pixel-Art mit transparentem Hintergrund und Alphawerten
+  assets/sprites.png  – Pixel-Art (RGBA) mit transparentem Hintergrund und Alphawerten
                         (Schatten, Lichtkanten, Leuchten, Fenster-Glow …)
   src/atlas.rs        – Positionen der Sprites im Sheet (für main.rs)
 
 Aufruf:  python3 tools/gen_sprites.py
-Eine Einheit im SVG = ein Pixel der Pixel-Art; das Spiel skaliert mit PX = 3.
+Ein PNG-Pixel = ein Pixel der Pixel-Art; das Spiel skaliert mit PX = 3.
 """
 import os
 import random
+import struct
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTLINE = "#121829"
@@ -135,37 +137,40 @@ class Canvas:
             self.set(x, y, col, a)
 
     # ---------- Export ----------
-    def svg(self, ox, oy):
-        out = []
+    def blit(self, img, iw, ox, oy):
+        """Deckende Pixel setzen, dann die Alpha-Ebene darüberblenden (Porter-Duff "over")."""
+        def over(i, col, a):
+            r, g, b = int(col[1:3], 16), int(col[3:5], 16), int(col[5:7], 16)
+            dr, dg, db, da = img[i:i + 4]
+            da /= 255
+            oa = a + da * (1 - a)
+            if oa <= 0:
+                return
+            img[i] = round((r * a + dr * da * (1 - a)) / oa)
+            img[i + 1] = round((g * a + dg * da * (1 - a)) / oa)
+            img[i + 2] = round((b * a + db * da * (1 - a)) / oa)
+            img[i + 3] = round(oa * 255)
 
-        def emit(runs):
-            for (y, x, w, col, a) in runs:
-                op = f' fill-opacity="{a:.2f}"' if a < 1 else ""
-                out.append(f'<rect x="{ox + x}" y="{oy + y}" width="{w}" height="1" fill="{col}"{op}/>')
-
-        runs = []
         for y in range(self.h):
-            x = 0
-            while x < self.w:
+            for x in range(self.w):
                 v = self.base[y][x]
-                if v is None:
-                    x += 1
-                    continue
-                s = x
-                while x < self.w and self.base[y][x] == v:
-                    x += 1
-                runs.append((y, s, x - s, v[0], v[1]))
-        emit(runs)
+                if v is not None:
+                    over(((oy + y) * iw + ox + x) * 4, v[0], v[1])
+        for (x, y, col, a) in self.fx:
+            over(((oy + y) * iw + ox + x) * 4, col, a)
 
-        runs = []
-        for (col, a, y, x) in sorted((c, a, y, x) for (x, y, c, a) in self.fx):
-            if runs and runs[-1][3] == col and runs[-1][4] == a and runs[-1][0] == y and runs[-1][1] + runs[-1][2] == x:
-                r = runs[-1]
-                runs[-1] = (r[0], r[1], r[2] + 1, r[3], r[4])
-            else:
-                runs.append((y, x, 1, col, a))
-        emit(runs)
-        return "\n".join(out)
+
+def write_png(path, w, h, img):
+    raw = b"".join(b"\x00" + bytes(img[y * w * 4:(y + 1) * w * 4]) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw, 9)))
+        f.write(chunk(b"IEND", b""))
 
 
 # =====================================================================
@@ -424,6 +429,29 @@ def pizza():
     for (x, y) in ((6, 8), (12, 8), (9, 12)):
         c.fx.append((x, y, LIGHT, .45))
     c.shade(3, 5, 14, 1, "#e0702e", .45)
+    c.outline()
+    return c
+
+
+def pigeon(frame):
+    """Taube, fliegt nach links (dem Spieler entgegen)."""
+    c = Canvas(22, 15)
+    c.poly([(16, 7), (21, 6), (21, 10), (16, 10)], "#5f647c")
+    c.ellipse(11, 9, 6.5, 3.5, "#8a8fa8")
+    if frame == 0:
+        c.poly([(8, 7.5), (16, 7.5), (14, 0.5)], "#b4b9ce")
+        c.rect(13, 1, 2, 2, "#5f647c")
+        c.set(10, 13, "#e8a33a")
+        c.set(12, 13, "#e8a33a")
+    else:
+        c.poly([(8, 9), (16, 9), (12, 14.5)], "#b4b9ce")
+        c.rect(11, 12, 2, 2, "#5f647c")
+    c.ellipse(5, 6, 2.6, 2.6, "#7a7f9a")
+    c.rect(1, 6, 2, 1, "#e8a33a")
+    c.set(4, 5, "#141414")
+    c.rim()
+    c.shade_ellipse(6.5, 8.5, 2.5, 1.8, "#5fbf8a", .4)
+    c.shade_ellipse(7.5, 9.5, 2.0, 1.5, "#b06ad2", .35)
     c.outline()
     return c
 
@@ -849,6 +877,8 @@ def main():
         ("HYDRANT", hydrant()),
         ("CONE", cone()),
         ("PIZZA", pizza()),
+        ("PIGEON_0", pigeon(0)),
+        ("PIGEON_1", pigeon(1)),
         ("LAMP", lamp()),
         ("SKYLINE_FAR", skyline_far()),
         ("CITY", city()),
@@ -865,13 +895,11 @@ def main():
         shelf = max(shelf, c.h)
     sheet_h = y + shelf
 
-    body = "\n".join(c.svg(px, py) for (_, c, px, py) in placed)
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{sheet_w}" height="{sheet_h}" '
-           f'viewBox="0 0 {sheet_w} {sheet_h}" shape-rendering="crispEdges">\n'
-           f'<!-- Pizza Run Sprite-Sheet – erzeugt von tools/gen_sprites.py; Hintergrund transparent -->\n'
-           f'{body}\n</svg>\n')
-    with open(os.path.join(ROOT, "assets", "sprites.svg"), "w") as f:
-        f.write(svg)
+    img = bytearray(sheet_w * sheet_h * 4)
+    for (_, c, px, py) in placed:
+        c.blit(img, sheet_w, px, py)
+    out = os.path.join(ROOT, "assets", "sprites.png")
+    write_png(out, sheet_w, sheet_h, img)
 
     rs = ["// Automatisch erzeugt von tools/gen_sprites.py – nicht von Hand bearbeiten.",
           "// Werte in Sheet-Pixeln: (x, y, Breite, Höhe).", "",
@@ -881,7 +909,7 @@ def main():
         rs.append(f"pub const {name}: (f64, f64, f64, f64) = ({px}.0, {py}.0, {c.w}.0, {c.h}.0);")
     with open(os.path.join(ROOT, "src", "atlas.rs"), "w") as f:
         f.write("\n".join(rs) + "\n")
-    print(f"sprites.svg {sheet_w}x{sheet_h}, {len(svg) // 1024} KB, {len(placed)} Sprites")
+    print(f"sprites.png {sheet_w}x{sheet_h}, {os.path.getsize(out) // 1024} KB, {len(placed)} Sprites")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ python3 tools/gen_sprites.py
 cargo build --target wasm32-unknown-unknown --release
 wasm-bindgen --target web --no-typescript --out-dir dist target/wasm32-unknown-unknown/release/pizza-run.wasm
 mkdir -p dist/assets
-cp assets/sprites.svg assets/style.css dist/assets/
+cp assets/sprites.png assets/style.css dist/assets/
 cat > dist/index.html <<'HTML'
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pizza Run – Lauf vor dem T-Rex!</title></head>
