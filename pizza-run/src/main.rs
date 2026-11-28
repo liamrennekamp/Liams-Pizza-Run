@@ -2,9 +2,17 @@
 //! Du bist Pizzalieferant und rennst vor einem T-Rex davon.
 //! Jede Hürde, die du triffst, bremst dich – und der T-Rex holt auf.
 
+// Zeichen-Code läuft nur im Browser; nativ (cargo test) sind manche Sprites ungenutzt.
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 mod atlas;
+#[cfg(target_arch = "wasm32")]
+mod render;
 
 // Alle Grafiken stammen aus dem Asset-Sheet; einzelne Sprites werden per
 // CSS-Ausschnitt (background-position) aus dem Sheet herausgeschnitten.
@@ -537,9 +545,53 @@ fn main() {
     dioxus::launch(App);
 }
 
+/// Was die HTML-Oberfläche (Punkte, Balken, Overlays) anzeigt. Die Spielwelt selbst
+/// zeichnet der Canvas-Renderer; die Oberfläche wird nur bei Änderungen neu aufgebaut.
+#[derive(Clone, PartialEq)]
+struct Hud {
+    phase: Phase,
+    score: u32,
+    best: u32,
+    pizzas: u32,
+    hits: u32,
+    level: u32,
+    danger: u32,
+    show_level: bool,
+    close_call: bool,
+}
+
+impl Hud {
+    fn of(g: &Game) -> Self {
+        let score = g.score();
+        let danger = ((g.gap / GAP_MAX).clamp(0.0, 1.0) * 100.0) as u32;
+        let running = g.phase == Phase::Running;
+        Hud {
+            phase: g.phase,
+            score,
+            best: g.best.max(if g.phase == Phase::Over { score } else { 0 }),
+            pizzas: g.pizza_count,
+            hits: g.hits,
+            level: g.level,
+            danger,
+            show_level: running && g.level_flash > 0.0,
+            close_call: running && danger < 35,
+        }
+    }
+
+    /// Wichtige Änderungen sofort zeigen, laufende Zähler nur ~10x pro Sekunde.
+    fn urgent(&self, o: &Hud) -> bool {
+        self.phase != o.phase
+            || self.level != o.level
+            || self.pizzas != o.pizzas
+            || self.show_level != o.show_level
+            || self.close_call != o.close_call
+    }
+}
+
 #[component]
 fn App() -> Element {
-    let mut game = use_signal(|| Game::new(load_best()));
+    let game = use_hook(|| Rc::new(RefCell::new(Game::new(load_best()))));
+    let mut hud = use_signal(|| Hud::of(&game.borrow()));
     let mut muted = use_signal(|| audio_js("window.pizzaAudio ? pizzaAudio.isMuted() : false").unwrap_or(false));
     let mut toggle_mute = move || {
         if let Some(m) = audio_js("window.pizzaAudio && pizzaAudio.toggleMute()") {
@@ -547,222 +599,60 @@ fn App() -> Element {
         }
     };
 
-    // Game-Loop (~60 FPS)
-    use_future(move || async move {
-        let mut last = js_sys::Date::now();
-        loop {
-            gloo_timers::future::TimeoutFuture::new(16).await;
-            let now = js_sys::Date::now();
-            let dt = ((now - last) / 1000.0).clamp(0.0, 0.05);
-            last = now;
-            let (events, level, best) = {
-                let mut g = game.write();
-                g.update(dt);
-                (std::mem::take(&mut g.events), g.level, g.best)
-            };
-            for e in events {
-                if e == Sfx::GameOver {
-                    save_best(best);
+    // Game-Loop im Takt des Bildschirms (requestAnimationFrame)
+    {
+        let game = game.clone();
+        use_future(move || {
+            let game = game.clone();
+            async move {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let mut renderer = render::Renderer::new();
+                    let mut last: Option<f64> = None;
+                    let mut last_hud = 0.0;
+                    loop {
+                        let now = render::next_frame().await;
+                        let dt = last.map(|l| ((now - l) / 1000.0).clamp(0.0, 0.05)).unwrap_or(0.0);
+                        last = Some(now);
+                        let (events, level, best) = {
+                            let mut g = game.borrow_mut();
+                            g.update(dt);
+                            (std::mem::take(&mut g.events), g.level, g.best)
+                        };
+                        for e in events {
+                            if e == Sfx::GameOver {
+                                save_best(best);
+                            }
+                            play_sound(e, level);
+                        }
+                        let g = game.borrow();
+                        renderer.draw(&g, now);
+                        let h = Hud::of(&g);
+                        drop(g);
+                        let old = hud.peek().clone();
+                        if h != old && (h.urgent(&old) || now - last_hud > 100.0) {
+                            last_hud = now;
+                            hud.set(h);
+                        }
+                    }
                 }
-                play_sound(e, level);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let _ = &game;
+                    let _ = &mut hud;
+                }
             }
-        }
-    });
-
-    let g = game.read();
-    let t = g.time;
-    let running = g.phase == Phase::Running;
-
-    // --- Himmel: funkelnde Sterne + langsam ziehende Wolken ---
-    let stars: Vec<String> = (0..46)
-        .map(|i| {
-            let x = (i * 137 + 31) % 960;
-            let y = (i * 53 + 11) % 175;
-            let size = if i % 5 == 0 { 3 } else if i % 3 == 0 { 2 } else { 1 };
-            let delay = (i * 37 % 30) as f64 / 10.0;
-            let dur = 1.8 + (i % 7) as f64 * 0.4;
-            format!(
-                "left:{x}px;top:{y}px;width:{size}px;height:{size}px;\
-                 animation-duration:{dur:.1}s;animation-delay:-{delay:.1}s;"
-            )
         })
-        .collect();
-    let clouds: Vec<String> = (0..4)
-        .map(|i| {
-            let x = (i as f64 * 340.0 - g.dist * 0.03 - t * 6.0).rem_euclid(1300.0) - 220.0;
-            let y = 34.0 + (i * 37 % 70) as f64;
-            let w = 150.0 + (i * 53 % 90) as f64;
-            format!("left:{x:.1}px;top:{y:.0}px;width:{w:.0}px;height:{:.0}px;", w * 0.26)
-        })
-        .collect();
-
-    // --- Parallax-Ebenen ---
-    let far_off = (g.dist * 0.06) % SKYLINE_FAR.w();
-    let far_top = GROUND_Y - 22.0 - SKYLINE_FAR.h();
-    let fars: Vec<String> = (0..2)
-        .map(|i| SKYLINE_FAR.style(i as f64 * SKYLINE_FAR.w() - far_off, far_top, ""))
-        .collect();
-    let city_off = (g.dist * 0.22) % CITY.w();
-    let city_top = GROUND_Y - 4.0 - CITY.h();
-    let cities: Vec<String> = (0..2)
-        .map(|i| CITY.style(i as f64 * CITY.w() - city_off, city_top, ""))
-        .collect();
-    let ground_off = g.dist % GROUND.w();
-    let ground_top = GROUND_Y - 2.0 * PX;
-    let grounds: Vec<String> = (0..11)
-        .map(|i| GROUND.style(i as f64 * GROUND.w() - ground_off, ground_top, ""))
-        .collect();
-
-    // --- Straßenlaternen mit Lichtkegel ---
-    let lamp_off = g.dist % LAMP_SPACING;
-    let lamps: Vec<(String, String)> = (0..3)
-        .map(|i| {
-            let x = i as f64 * LAMP_SPACING - lamp_off + 120.0;
-            let top = stand_top(LAMP, ground_top + PX);
-            let bulb_x = x + 11.0 * PX;
-            let bulb_y = top + 9.5 * PX;
-            let cone = format!(
-                "left:{:.1}px;top:{:.1}px;height:{:.1}px;",
-                bulb_x - 80.0,
-                bulb_y,
-                GROUND_Y + 8.0 - bulb_y
-            );
-            (LAMP.style(x, top, ""), cone)
-        })
-        .collect();
-
-    // --- Pizzen (mit Schatten) ---
-    let pizzas: Vec<(u64, String, String)> = g
-        .pizzas
-        .iter()
-        .map(|p| {
-            let bob = (t * 5.0 + p.id as f64).sin() * 4.0;
-            let sc = (1.0 - p.y / 220.0).clamp(0.3, 1.0);
-            let sw = PIZZA.w() * 0.8 * sc;
-            let shadow = format!(
-                "left:{:.1}px;top:{:.1}px;width:{sw:.1}px;opacity:{:.2};",
-                p.x + PIZZA.w() / 2.0 - sw / 2.0,
-                GROUND_Y - 5.0,
-                sc * 0.7
-            );
-            (p.id, PIZZA.style(p.x, GROUND_Y - p.y - PIZZA.h() + bob, ""), shadow)
-        })
-        .collect();
-
-    // --- Hindernisse (mit Schatten) ---
-    let obstacles: Vec<(u64, String, String)> = g
-        .obstacles
-        .iter()
-        .map(|o| {
-            let s = o.kind.sprite();
-            let extra = if o.hit {
-                format!("transform:rotate({:.0}deg);opacity:0.75;", o.rot)
-            } else {
-                String::new()
-            };
-            let s = if o.kind == Kind::Pigeon { PIGEON[((t * 9.0) as usize + o.id as usize) % 2] } else { s };
-            let sc = (1.0 - (o.fly_y + o.alt) / 200.0).clamp(0.0, 1.0);
-            let sw = s.w() * 1.15 * sc;
-            let shadow = format!(
-                "left:{:.1}px;top:{:.1}px;width:{sw:.1}px;opacity:{sc:.2};",
-                o.x + s.w() / 2.0 - sw / 2.0,
-                GROUND_Y - 5.0
-            );
-            (o.id, s.style(o.x, stand_top(s, GROUND_Y - o.alt) - o.fly_y, &extra), shadow)
-        })
-        .collect();
-
-    // --- Spieler: Lauf-Animation mit 4 Frames ---
-    let run_frame = ((g.dist / 34.0) as usize) % 4;
-    let frame = if g.phase == Phase::Over || !g.on_ground {
-        COURIER_JUMP
-    } else if running {
-        COURIER_RUN[run_frame]
-    } else {
-        COURIER_RUN[1]
     };
-    let bob = if running && g.on_ground && run_frame % 2 == 1 { -PX } else { 0.0 };
-    let tilt = match g.phase {
-        Phase::Over => "transform:rotate(-80deg) translateX(-20px);".to_string(),
-        _ if !g.on_ground => format!("transform:rotate({:.0}deg);", (-g.vy / 90.0).clamp(-12.0, 12.0)),
-        _ if running => "transform:rotate(3deg);".to_string(),
-        _ => String::new(),
-    };
-    let player_style = frame.style(PLAYER_X, stand_top(frame, GROUND_Y) - g.height + bob, &tilt);
-    let player_class = if g.stumble > 0.0 { "spr blink" } else { "spr" };
-    let sh = (1.0 - g.height / 260.0).clamp(0.35, 1.0);
-    let sh_w = 50.0 * sh;
-    let player_shadow = format!(
-        "left:{:.1}px;top:{:.1}px;width:{sh_w:.1}px;opacity:{sh:.2};",
-        PLAYER_X + 13.5 * PX - sh_w / 2.0,
-        GROUND_Y - 5.0
-    );
 
-    // --- T-Rex: 3 Frames im Wechsel ---
-    let rex_frame = [0, 2, 1, 2][((t * 10.0) as usize) % 4];
-    let rex_spr = REX_RUN[rex_frame];
-    let rex_x = PLAYER_X + 40.0 - REX.w() - g.gap;
-    let rex_bob = if rex_frame == 2 { -PX } else { 0.0 };
-    let rex_style = rex_spr.style(rex_x, stand_top(rex_spr, GROUND_Y) + rex_bob, "");
-    let rex_shadow = format!(
-        "left:{:.1}px;top:{:.1}px;width:120px;",
-        rex_x + 25.0 * PX - 60.0,
-        GROUND_Y - 6.0
-    );
-
-    // --- Staubwolken an den Füßen ---
-    let mut dust: Vec<String> = Vec::new();
-    if running && g.on_ground {
-        for i in 0..5 {
-            let ph = (t * 2.6 + i as f64 / 5.0).fract();
-            let size = 4.0 + ph * 10.0;
-            let x = PLAYER_X + 9.0 * PX - ph * 70.0 - size / 2.0;
-            let y = GROUND_Y - 4.0 - ph * 14.0 - size / 2.0;
-            dust.push(format!(
-                "left:{x:.1}px;top:{y:.1}px;width:{size:.1}px;height:{size:.1}px;opacity:{:.2};",
-                (1.0 - ph) * 0.45
-            ));
-        }
-    }
-    if g.phase != Phase::Start {
-        for i in 0..4 {
-            let ph = (t * 2.0 + i as f64 / 4.0).fract();
-            let size = 8.0 + ph * 18.0;
-            let x = rex_x + 18.0 * PX - ph * 90.0 - size / 2.0;
-            let y = GROUND_Y - 6.0 - ph * 20.0 - size / 2.0;
-            dust.push(format!(
-                "left:{x:.1}px;top:{y:.1}px;width:{size:.1}px;height:{size:.1}px;opacity:{:.2};",
-                (1.0 - ph) * 0.35
-            ));
-        }
-    }
-
-    // --- HUD ---
-    let score = g.score();
-    let best = g.best.max(if g.phase == Phase::Over { score } else { 0 });
-    let pizza_count = g.pizza_count;
+    let h = hud();
+    let danger_color = if h.danger < 35 { "#e95b57" } else if h.danger < 65 { "#f0be50" } else { "#75d08a" };
+    let bar_style = format!("width:{}%;background-color:{danger_color};", h.danger);
     let pizza_icon = Sprite::new(atlas::PIZZA.0, atlas::PIZZA.1, atlas::PIZZA.2, atlas::PIZZA.3, 1.0)
         .style(0.0, 0.0, "position:relative;display:inline-block;vertical-align:middle;");
-    let danger = (g.gap / GAP_MAX).clamp(0.0, 1.0) * 100.0;
-    let danger_color = if danger < 35.0 { "#e95b57" } else if danger < 65.0 { "#f0be50" } else { "#75d08a" };
-    let bar_style = format!("width:{danger:.0}%;background-color:{danger_color};");
-    let shake_x = (t * 90.0).sin() * g.shake * 18.0;
-    let shake_y = (t * 77.0).cos() * g.shake * 12.0;
-    let world_style = format!("transform:translate({shake_x:.1}px,{shake_y:.1}px);");
-    let flash_style = format!("opacity:{:.2};", (g.shake * 1.1).min(0.35));
-    let ouch_style = format!(
-        "left:{:.0}px;top:{:.0}px;",
-        PLAYER_X - 10.0,
-        GROUND_Y - COURIER.h() - g.height - 30.0
-    );
-    let show_ouch = g.stumble > 0.0 && running;
-    let close_call = running && danger < 35.0;
-    let level = g.level;
-    let show_level = running && g.level_flash > 0.0;
-    let phase = g.phase;
-    let hits = g.hits;
     let sheet_var = format!("--sheet:url('{}');", sheet_url());
-    drop(g);
+    let (g_key, g_up, g_down) = (game.clone(), game.clone(), game.clone());
+    let g_cancel = game.clone();
 
     rsx! {
         document::Stylesheet { href: STYLE }
@@ -785,84 +675,40 @@ fn App() -> Element {
                     if code == "Space" || code == "ArrowUp" || code == "KeyW" || code == "Enter" {
                         e.prevent_default();
                         if !e.is_auto_repeating() {
-                            game.write().press();
+                            g_key.borrow_mut().press();
                         }
                     }
                 },
                 onkeyup: move |e: KeyboardEvent| {
                     let code = e.code().to_string();
                     if code == "Space" || code == "ArrowUp" || code == "KeyW" {
-                        game.write().release();
+                        g_up.borrow_mut().release();
                     }
                 },
                 // Pointer-Events decken Maus und Touch ab (Handy: tippen = springen)
                 onpointerdown: move |e: PointerEvent| {
                     e.prevent_default();
                     audio_js("window.pizzaAudio && pizzaAudio.unlock()");
-                    game.write().press();
+                    g_down.borrow_mut().press();
                 },
-                onpointerup: move |_| game.write().release(),
-                onpointercancel: move |_| game.write().release(),
+                onpointerup: {
+                    let g = game.clone();
+                    move |_| g.borrow_mut().release()
+                },
+                onpointercancel: move |_| g_cancel.borrow_mut().release(),
                 oncontextmenu: move |e: MouseEvent| e.prevent_default(),
 
-                div { class: "world", style: "{world_style}",
-                    div { class: "horizon" }
-                    div { class: "moon" }
-                    for s in stars.iter() {
-                        div { class: "star", style: "{s}" }
-                    }
-                    for c in clouds.iter() {
-                        div { class: "cloud", style: "{c}" }
-                    }
-                    for f in fars.iter() {
-                        div { class: "spr far", style: "{f}" }
-                    }
-                    div { class: "haze" }
-                    for c in cities.iter() {
-                        div { class: "spr", style: "{c}" }
-                    }
-                    for gr in grounds.iter() {
-                        div { class: "spr", style: "{gr}" }
-                    }
-                    for (l, cone) in lamps.iter() {
-                        div { class: "lampcone", style: "{cone}" }
-                        div { class: "spr", style: "{l}" }
-                    }
-                    for (id, _, sh) in obstacles.iter() {
-                        div { key: "os{id}", class: "shadow", style: "{sh}" }
-                    }
-                    for (id, _, sh) in pizzas.iter() {
-                        div { key: "ps{id}", class: "shadow", style: "{sh}" }
-                    }
-                    div { class: "shadow", style: "{player_shadow}" }
-                    div { class: "shadow big", style: "{rex_shadow}" }
-                    for (id, s, _) in pizzas.iter() {
-                        div { key: "p{id}", class: "spr pizza", style: "{s}" }
-                    }
-                    for (id, s, _) in obstacles.iter() {
-                        div { key: "o{id}", class: "spr", style: "{s}" }
-                    }
-                    for d in dust.iter() {
-                        div { class: "dust", style: "{d}" }
-                    }
-                    div { class: "{player_class}", style: "{player_style}" }
-                    div { class: "spr", style: "{rex_style}" }
-                    if show_ouch {
-                        div { class: "ouch", style: "{ouch_style}", "AUTSCH!" }
-                    }
-                }
-                div { class: "flash", style: "{flash_style}" }
-                div { class: "vignette" }
+                canvas { id: "world", class: "world", width: "960", height: "420" }
 
                 // HUD
                 div { class: "hud",
-                    div { class: "chip", "PUNKTE " span { class: "num", "{score}" } }
+                    div { class: "chip", "PUNKTE " span { class: "num", "{h.score}" } }
                     div { class: "chip",
                         div { class: "spr icon", style: "{pizza_icon}" }
-                        span { class: "num", "x{pizza_count}" }
+                        span { class: "num", "x{h.pizzas}" }
                     }
-                    div { class: "chip", "REKORD " span { class: "num", "{best}" } }
-                    div { class: "chip", "LEVEL " span { class: "num", "{level}" } }
+                    div { class: "chip", "REKORD " span { class: "num", "{h.best}" } }
+                    div { class: "chip", "LEVEL " span { class: "num", "{h.level}" } }
                     div {
                         class: if muted() { "chip sound off" } else { "chip sound" },
                         title: "Ton an/aus (Taste M)",
@@ -877,15 +723,15 @@ fn App() -> Element {
                     span { "T-REX" }
                     div { class: "bar", div { class: "fill", style: "{bar_style}" } }
                 }
-                if show_level {
-                    div { class: "levelup", "LEVEL {level}!" }
+                if h.show_level {
+                    div { class: "levelup", "LEVEL {h.level}!" }
                 }
-                if close_call {
+                if h.close_call {
                     div { class: "warn", "!! DER T-REX IST DIR DICHT AUF DEN FERSEN !!" }
                 }
 
                 // Overlays
-                if phase == Phase::Start {
+                if h.phase == Phase::Start {
                     div { class: "overlay",
                         div { class: "panel",
                             h2 { "PIZZA RUN" }
@@ -898,12 +744,12 @@ fn App() -> Element {
                         }
                     }
                 }
-                if phase == Phase::Over {
+                if h.phase == Phase::Over {
                     div { class: "overlay",
                         div { class: "panel",
                             h2 { class: "red", "GEFRESSEN!" }
-                            p { "Punkte: {score}   Pizzen: {pizza_count}   Treffer: {hits}" }
-                            p { "Level: {level}   Rekord: {best}" }
+                            p { "Punkte: {h.score}   Pizzen: {h.pizzas}   Treffer: {h.hits}" }
+                            p { "Level: {h.level}   Rekord: {h.best}" }
                             p { class: "blinktext", "TIPPEN FÜR NEUEN VERSUCH" }
                         }
                     }

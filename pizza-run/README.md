@@ -39,6 +39,11 @@ python3 -m http.server 8080 --directory dist
 
 ## Grafik
 
+Die Spielwelt wird mit einem eigenen Canvas-Renderer gezeichnet (`src/render.rs`): ein
+`<canvas>` in echter Bildschirmauflösung, Takt über `requestAnimationFrame`, Sprites auf ganze
+Gerätepixel ausgerichtet (kein Flimmern), Lichteffekte einmal vorab gerendert. Nur Punkte,
+Balken und Menüs sind HTML – und werden nur bei Änderungen aktualisiert.
+
 Alle Sprites stammen aus `assets/sprites.png` (Pixel-Art, RGBA mit transparentem Hintergrund
 und Alphawerten für Lichtkanten, Schatten, Fenster- und Neon-Leuchten). Das Sheet und
 `src/atlas.rs` werden von `tools/gen_sprites.py` erzeugt – Grafiken dort ändern, dann

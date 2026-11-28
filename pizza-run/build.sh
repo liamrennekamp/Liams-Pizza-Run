@@ -45,9 +45,10 @@ cat > dist/index.html <<'HTML'
     const small = h < 640 || w < 760;
     root.classList.toggle("compact", small);
     root.classList.toggle("portrait", small && h > w && matchMedia("(pointer: coarse)").matches);
-    root.style.setProperty("--fit", small
+    window.pizzaFit = small
       ? Math.min(w / 960, h / 420)
-      : Math.min(1.6, (w - 32) / 980, (h - 40) / 560));
+      : Math.min(1.6, (w - 32) / 980, (h - 40) / 560);
+    root.style.setProperty("--fit", window.pizzaFit);
   };
   addEventListener("resize", fit); addEventListener("orientationchange", fit); fit();
   // Offline-Unterstützung (nicht nötig in der Android-App, dort liegt alles schon im APK)

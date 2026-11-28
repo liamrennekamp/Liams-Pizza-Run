@@ -5,8 +5,16 @@ edition = "2021"
 
 [dependencies]
 dioxus = { version = "0.7", features = [] }
-gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
+
+# Canvas-Renderer (nur im Browser)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+  "Window", "Document", "Element", "HtmlCanvasElement", "HtmlImageElement",
+  "CanvasRenderingContext2d", "CanvasGradient",
+] }
 
 [features]
 default = ["web"]
