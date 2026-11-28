@@ -448,11 +448,65 @@ def lamp():
 # Hintergrund-Ebenen (kachelbar, ohne Outline)
 # =====================================================================
 FONT = {
-    "P": ["111", "101", "111", "100", "100"],
-    "I": ["111", "010", "010", "010", "111"],
-    "Z": ["111", "001", "010", "100", "111"],
     "A": ["010", "101", "111", "101", "101"],
+    "B": ["110", "101", "110", "101", "110"],
+    "C": ["011", "100", "100", "100", "011"],
+    "E": ["111", "100", "110", "100", "111"],
+    "F": ["111", "100", "110", "100", "100"],
+    "G": ["011", "100", "101", "101", "011"],
+    "H": ["101", "101", "111", "101", "101"],
+    "I": ["111", "010", "010", "010", "111"],
+    "L": ["100", "100", "100", "100", "111"],
+    "M": ["10001", "11011", "10101", "10001", "10001"],
+    "N": ["1001", "1101", "1011", "1001", "1001"],
+    "O": ["010", "101", "101", "101", "010"],
+    "P": ["110", "101", "110", "100", "100"],
+    "R": ["110", "101", "110", "101", "101"],
+    "S": ["011", "100", "010", "001", "110"],
+    "T": ["111", "010", "010", "010", "010"],
+    "U": ["101", "101", "101", "101", "111"],
+    "W": ["10001", "10001", "10101", "11011", "10001"],
+    "Z": ["111", "001", "010", "100", "111"],
+    "1": ["010", "110", "010", "010", "111"],
+    "2": ["110", "001", "010", "100", "111"],
+    "4": ["101", "101", "111", "001", "001"],
+    "6": ["011", "100", "110", "101", "010"],
+    "/": ["001", "001", "010", "100", "100"],
+    "'": ["1", "1", "0", "0", "0"],
+    " ": ["00", "00", "00", "00", "00"],
 }
+
+
+def text_w(s, scale=1):
+    return sum((len(FONT[ch][0]) + 1) * scale for ch in s) - scale
+
+
+def text(c, x, y, s, col, scale=1):
+    """Pixel-Schrift (3x5) zeichnen; gibt die Breite zurück."""
+    cx = x
+    for ch in s:
+        g = FONT[ch]
+        for ry, row in enumerate(g):
+            for rx, bit in enumerate(row):
+                if bit == "1":
+                    c.rect(cx + rx * scale, y + ry * scale, scale, scale, col)
+        cx += (len(g[0]) + 1) * scale
+    return cx - x - scale
+
+
+def glow_rect(c, x, y, w, h, col, amax, r):
+    """Leuchten um ein Rechteck herum (z. B. Neon-Schriftzug)."""
+    for yy in range(y - r, y + h + r):
+        for xx in range(x - r, x + w + r):
+            if not c.inb(xx, yy):
+                continue
+            dx = max(x - xx, 0, xx - (x + w - 1))
+            dy = max(y - yy, 0, yy - (y + h - 1))
+            d = (dx * dx + dy * dy) ** .5
+            if d < r:
+                a = round(amax * (1 - d / r) ** 1.5 * 20) / 20
+                if a >= .05:
+                    c.fx.append((xx, yy, col, a))
 
 
 def skyline_far():
@@ -464,14 +518,27 @@ def skyline_far():
         while x < W - 8:
             w = min(rnd.randint(12, 30), W - x)
             h = rnd.randint(hmin, hmax)
+            kind = rnd.random()
             c.rect(x, H - h, w, h, tone)
-            if rnd.random() < .3:
-                c.rect(x + w // 2, H - h - 5, 1, 5, tone)
+            if kind < .15:      # Spitzdach
+                c.poly([(x, H - h), (x + w / 2, H - h - 8), (x + w, H - h)], tone)
+            elif kind < .28:    # Kuppel
+                c.ellipse(x + w / 2, H - h, w / 3, 5, tone)
+            elif kind < .4:     # Antenne
+                c.rect(x + w // 2, H - h - 6, 1, 6, tone)
             for wy in range(H - h + 3, H - 2, 4):
                 for wx in range(x + 2, x + w - 2, 3):
                     if rnd.random() < .12:
                         c.fx.append((wx, wy, "#9fb4e6", .35))
             x += w + rnd.randint(0, 4)
+    # Baukran
+    cx = 210
+    c.rect(cx, 6, 2, 50, "#1f2b4a")
+    c.rect(cx - 14, 6, 40, 2, "#1f2b4a")
+    c.line(cx + 1, 2, cx + 24, 7, "#1f2b4a")
+    c.line(cx + 1, 2, cx - 13, 7, "#1f2b4a")
+    c.rect(cx + 20, 8, 1, 10, "#1f2b4a")
+    c.glow(cx + 1, 3, 3, "#ff4d4d", .5)
     for x in range(W):
         for y in range(H):
             if c.filled(x, y) and not c.filled(x, y - 1):
@@ -479,80 +546,260 @@ def skyline_far():
     return c
 
 
+# ---------- Stadt: handgebaute Häuserzeile mit Geschäften ----------
+WARM = ["#ffd37a", "#ffe3a0", "#ffc070"]
+
+
+def building(c, x, w, h, col, ledge="#2a3550"):
+    H = c.h
+    top = H - h
+    c.rect(x, top, w, h, col)
+    c.rect(x - 1, top, w + 2, 2, ledge)
+    c.shade(x - 1, top, w + 2, 1, LIGHT, .25)
+    c.shade(x + w - 3, top + 2, 3, h - 2, SHADOW, .22)
+    c.shade(x, top + 2, 1, h - 2, LIGHT, .10)
+    return top
+
+
+def windows(c, rnd, x0, y0, x1, y1, ww=3, wh=4, sx=6, sy=7, lit=.45, cool=False):
+    for wy in range(y0, y1 - wh + 1, sy):
+        for wx in range(x0, x1 - ww + 1, sx):
+            if rnd.random() < lit:
+                col = rnd.choice(["#d8ecff", "#bfe0ff"]) if cool else rnd.choice(WARM)
+                c.rect(wx, wy, ww, wh, col)
+                c.glow(wx + ww / 2, wy + wh / 2, 4.5, "#cfe6ff" if cool else "#ffcf70", .2)
+                c.fx.append((wx, wy + wh - 1, "#000000", .15))
+            else:
+                c.rect(wx, wy, ww, wh, "#1c2840")
+                c.fx.append((wx, wy, "#7d9cc8", .4))
+
+
+def awning(c, x, y, w, cols):
+    for sx in range(x, x + w):
+        col = cols[(sx - x) // 3 % len(cols)]
+        c.rect(sx, y, 1, 3, col)
+        if (sx - x) % 3 != 2:
+            c.set(sx, y + 3, col)
+    c.shade(x, y, w, 1, LIGHT, .25)
+    c.shade(x, y + 2, w, 2, SHADOW, .2)
+
+
+def shopfront(c, x, y, w, h, light, glow_col):
+    c.rect(x, y, w, h, light)
+    c.shade(x, y, w, 2, SHADOW, .2)
+    c.glow(x + w / 2, y + h, w * .7, glow_col, .22)
+
+
+def shelves(c, rnd, x, y, w, rows):
+    for r in range(rows):
+        c.rect(x, y + r * 4 + 3, w, 1, "#8a8f9e")
+        for sx in range(x, x + w, 2):
+            if rnd.random() < .7:
+                c.set(sx, y + r * 4 + 2, rnd.choice(["#e5483c", "#3b8fd9", "#f2c14e", "#5fbf6a", "#d96ad2"]))
+
+
+def door(c, x, y, w=5, h=9, col="#2a2030", lit=True):
+    c.rect(x, y, w, h, col)
+    if lit:
+        c.rect(x + 1, y + 1, w - 2, 3, "#ffd896")
+        c.glow(x + w / 2, y + 2, 5, "#ffcf70", .25)
+
+
 def city():
-    W, H = 320, 76
+    W, H = 480, 80
     c = Canvas(W, H)
     rnd = random.Random(5)
-    palette = ["#3a4f6e", "#4a5d7a", "#5c4a66", "#6e4f4a", "#3f5a5c", "#52506e"]
-    x = 2
-    first = True
-    while x < W - 20:
-        w = rnd.randint(26, 46)
-        if W - x - w < 24:
-            w = W - x - 3
-        pizzeria = first and x > 100
-        h = 58 if pizzeria else rnd.randint(26, 60)
-        top = H - h
-        col = "#7a3f3a" if pizzeria else rnd.choice(palette)
-        c.rect(x, top, w, h, col)
-        c.rect(x - 1, top, w + 2, 2, "#2a3550")
-        c.shade(x - 1, top, w + 2, 1, LIGHT, .25)
-        c.shade(x + w - 3, top + 2, 3, h - 2, SHADOW, .22)
-        c.shade(x, top + 2, 1, h - 2, LIGHT, .10)
-        # Fenster
-        for wy in range(top + 5, H - 16, 7):
-            for wx in range(x + 3, x + w - 5, 6):
-                if rnd.random() < .45:
-                    warm = rnd.choice(["#ffd37a", "#ffe3a0", "#ffc070"])
-                    c.rect(wx, wy, 3, 4, warm)
-                    c.glow(wx + 1.5, wy + 2, 4.5, "#ffcf70", .22)
-                    c.fx.append((wx, wy + 3, "#c78a3a", .5))
-                else:
-                    c.rect(wx, wy, 3, 4, "#1c2840")
-                    c.fx.append((wx, wy, "#7d9cc8", .4))
-        # Erdgeschoss
-        if pizzeria:
-            c.rect(x + 3, H - 13, w - 6, 13, "#ffcf86")
-            c.shade(x + 3, H - 13, w - 6, 13, "#ff9a3c", .35)
-            for sx in range(x + 2, x + w - 2):
-                c.rect(sx, H - 16, 1, 3, "#e5483c" if (sx // 3) % 2 == 0 else "#f4efe4")
-            c.shade(x + 2, H - 14, w - 4, 1, SHADOW, .3)
-            sx = x + w // 2 - 10
-            sy = top + 8
-            c.rect(sx - 2, sy - 2, 23, 9, "#2a1830")
-            for i, ch in enumerate("PIZZA"):
-                for ry, row in enumerate(FONT[ch]):
-                    for rx, bit in enumerate(row):
-                        if bit == "1":
-                            c.set(sx + i * 4 + rx, sy + ry, "#ff7aa8")
-            c.glow(sx + 9.5, sy + 2.5, 15, "#ff5d8f", .32)
-            c.glow(x + w / 2, H - 6, 16, "#ffb35a", .25)
-        elif rnd.random() < .6:
-            dw = 5
-            dx = x + rnd.randint(3, max(3, w - dw - 3))
-            c.rect(dx, H - 9, dw, 9, "#2a2030")
-            c.rect(dx + 1, H - 8, dw - 2, 3, "#ffd896")
-            c.glow(dx + dw / 2, H - 7, 6, "#ffcf70", .25)
-        # Dach-Details
-        r = rnd.random()
-        if r < .3 and w > 30:
-            tx = x + rnd.randint(4, w - 14)
-            c.rect(tx + 1, top - 3, 1, 3, "#2a3550")
-            c.rect(tx + 7, top - 3, 1, 3, "#2a3550")
-            c.rect(tx, top - 10, 9, 7, "#6a4a3a")
-            c.rect(tx - 1, top - 11, 11, 1, "#4a3428")
-            c.shade(tx, top - 10, 9, 1, LIGHT, .2)
-        elif r < .55:
-            ax = x + rnd.randint(3, w - 4)
-            c.rect(ax, top - 9, 1, 9, "#2a3550")
-            c.set(ax, top - 10, "#ff4d4d")
-            c.glow(ax + .5, top - 9.5, 4, "#ff4d4d", .45)
-        elif r < .8:
-            ux = x + rnd.randint(2, w - 8)
-            c.rect(ux, top - 3, 6, 3, "#5b6880")
-            c.shade(ux, top - 3, 6, 1, LIGHT, .25)
-        first = first and not pizzeria
-        x += w + rnd.randint(3, 7)
+
+    # 1) Backsteinhaus mit Feuertreppe
+    x, w = 2, 44
+    top = building(c, x, w, 58, "#7a4a3e")
+    for y in range(top + 2, H, 2):
+        off = (y // 2) % 2 * 2
+        for bx in range(x + off, x + w, 4):
+            c.fx.append((bx, y, SHADOW, .14))
+    windows(c, rnd, x + 3, top + 5, x + 22, H - 12)
+    windows(c, rnd, x + 26, top + 5, x + 40, H - 12)
+    for py in range(top + 10, H - 12, 9):
+        c.rect(x + 24, py, 17, 1, "#20232d")
+        for rx in range(x + 24, x + 41, 2):
+            c.set(rx, py - 2, "#20232d")
+        c.rect(x + 24, py - 3, 17, 1, "#20232d")
+        c.line(x + 26, py, x + 38, py + 8, "#20232d")
+    door(c, x + 8, H - 9)
+    c.rect(x + 6, H - 1, 9, 1, "#8a8f9e")
+
+    # 2) LUIGI'S PIZZA
+    x, w = 50, 64
+    top = building(c, x, w, 50, "#d8c39a", ledge="#8a6a48")
+    for wx in range(x + 6, x + w - 8, 12):
+        c.rect(wx, top + 6, 5, 7, "#ffd37a")
+        c.glow(wx + 2.5, top + 9, 5, "#ffcf70", .2)
+        c.rect(wx - 2, top + 6, 2, 7, "#2f6b3e")
+        c.rect(wx + 5, top + 6, 2, 7, "#2f6b3e")
+        for fx in range(wx - 1, wx + 6):
+            c.set(fx, top + 13, "#6b4a2a")
+            if fx % 2:
+                c.set(fx, top + 12, "#e5483c")
+    c.rect(x, H - 32, w, 10, "#1f4a2e")
+    c.shade(x, H - 32, w, 1, LIGHT, .25)
+    tw = text_w("LUIGI'S PIZZA")
+    tx = x + (w - tw) // 2
+    text(c, tx, H - 30, "LUIGI'S PIZZA", "#ffe9a8")
+    glow_rect(c, tx, H - 30, tw, 5, "#ffd56b", .3, 5)
+    awning(c, x + 1, H - 22, w - 2, ["#2f9e52", "#f4efe4", "#e5483c"])
+    c.rect(x + 2, H - 18, w - 4, 18, "#3a2418")
+    shopfront(c, x + 4, H - 16, 30, 13, "#ffcf86", "#ff9a3c")
+    c.ellipse(x + 26, H - 6, 6, 5, "#5a3a2a", only_filled=True)   # Pizzaofen
+    c.ellipse(x + 26, H - 5, 3.5, 2.5, "#ff7a2a", only_filled=True)
+    c.glow(x + 26, H - 5, 8, "#ff8a3a", .45)
+    for (sx, sy) in ((x + 9, H - 10), (x + 15, H - 11)):           # Gäste-Silhouetten
+        c.ellipse(sx, sy - 3, 1.6, 1.6, "#5a3a2a", only_filled=True)
+        c.rect(sx - 2, sy - 1, 4, 4, "#5a3a2a", only_filled=True)
+    c.rect(x + 4, H - 4, 30, 1, "#2a1810")
+    door(c, x + 40, H - 14, 7, 14, "#5a3424")
+    shopfront(c, x + 50, H - 16, 10, 13, "#ffcf86", "#ff9a3c")
+
+    # 3) Büroturm aus Glas
+    x, w = 118, 40
+    top = building(c, x, w, 70, "#2f4f73", ledge="#1d2e48")
+    windows(c, rnd, x + 2, top + 4, x + w - 2, H - 12, ww=2, wh=3, sx=4, sy=5, lit=.35, cool=True)
+    for y in range(top + 2, H - 10):                                  # Spiegelung im Glas
+        for xx in range(x, x + w):
+            if (xx - x + (y - top) * .8) % 14 < 2:
+                c.fx.append((xx, y, LIGHT, .07))
+    c.rect(x + w // 2, top - 8, 1, 8, "#1d2e48")
+    c.glow(x + w / 2 + .5, top - 8.5, 4, "#ff4d4d", .5)
+    c.set(x + w // 2, top - 9, "#ff4d4d")
+    shopfront(c, x + 3, H - 10, w - 6, 10, "#d8ecff", "#9fd0ff")
+    for mx in range(x + 3, x + w - 3, 6):
+        c.rect(mx, H - 10, 1, 10, "#1d2e48")
+
+    # 4) kleiner Park mit Bäumen und Bank
+    x = 162
+    for (tx, th, r) in ((x + 6, 20, 7), (x + 19, 26, 8)):
+        c.rect(tx, H - th + r, 2, th - r, "#4a3428")
+        c.ellipse(tx + 1, H - th + 2, r, r * .85, "#2f6b3e")
+        c.ellipse(tx - 1, H - th + 5, r * .7, r * .6, "#3f8a4e")
+        c.shade_ellipse(tx + 3, H - th - 1, r * .6, r * .5, LIGHT, .15)
+        c.shade_ellipse(tx + 1, H - th + 6, r, r * .4, SHADOW, .25)
+    c.rect(x + 9, H - 4, 8, 1, "#8a5a3a")
+    c.rect(x + 9, H - 6, 8, 1, "#8a5a3a")
+    c.rect(x + 10, H - 3, 1, 3, "#3a2c2c")
+    c.rect(x + 15, H - 3, 1, 3, "#3a2c2c")
+    for fx in range(x, x + 30, 2):
+        c.rect(fx, H - 3, 1, 3, "#2a3550")
+
+    # 5) 6/11 – Späti/Minimarkt
+    x, w = 196, 60
+    top = building(c, x, w, 36, "#e9e4d8", ledge="#9aa2b2")
+    c.rect(x, top + 2, w, 2, "#2bb3a3")
+    c.rect(x, top + 4, w, 2, "#f2c14e")
+    c.rect(x, top + 6, w, 2, "#e5483c")
+    pw = text_w("6/11", 2) + 6
+    px0 = x + w - pw - 4
+    c.rect(px0, top + 10, pw, 14, "#ffffff")
+    c.shade(px0, top + 10, pw, 1, SHADOW, .15)
+    text(c, px0 + 3, top + 12, "6/11", "#e5483c", 2)
+    c.rect(px0 + 3, top + 23, pw - 6, 1, "#2bb3a3")
+    glow_rect(c, px0, top + 10, pw, 14, "#e8f6ff", .25, 4)
+    text(c, x + 4, top + 14, "24H", "#2bb3a3")
+    shopfront(c, x + 3, H - 9, w - 6, 9, "#e8f6ff", "#bfe6ff")
+    shelves(c, rnd, x + 4, H - 9, w - 8, 2)
+    for mx in range(x + 3, x + w - 3, 9):
+        c.rect(mx, H - 9, 1, 9, "#9aa2b2")
+    c.rect(x + 3, H - 10, w - 6, 1, "#9aa2b2")
+    c.rect(x + 4, top - 3, 6, 3, "#9aa2b2")
+    c.rect(x + w - 12, top - 3, 8, 3, "#9aa2b2")
+
+    # 6) buntes Reihenhaus mit Spitzdach
+    x, w = 260, 38
+    top = building(c, x, w, 48, "#4f7f8a", ledge="#2a4a52")
+    c.poly([(x - 2, top + 1), (x + w / 2, top - 10), (x + w + 2, top + 1)], "#3a2c3a")
+    c.shade(x, top - 2, w // 2, 2, LIGHT, .15)
+    c.rect(x + w // 2 - 2, top - 6, 4, 4, "#ffd37a")
+    c.glow(x + w / 2, top - 4, 4, "#ffcf70", .25)
+    windows(c, rnd, x + 4, top + 5, x + w - 3, H - 14, ww=4, wh=5, sx=9, sy=9, lit=.55)
+    c.rect(x + 2, H - 22, w - 4, 1, "#20232d")
+    for rx in range(x + 2, x + w - 2, 2):
+        c.rect(rx, H - 25, 1, 3, "#20232d")
+    for px in range(x + 4, x + w - 4, 5):
+        c.set(px, H - 23, "#5fbf6a")
+        c.set(px + 1, H - 24, "#e56ab2")
+    door(c, x + w // 2 - 3, H - 10, 6, 10, "#7a3a3a")
+    c.rect(x + w // 2 - 5, H - 1, 10, 1, "#8a8f9e")
+
+    # 7) BIG NUT MART – Supermarkt mit Riesen-Nuss auf dem Dach
+    x, w = 302, 74
+    top = building(c, x, w, 34, "#6e4a36", ledge="#3e2a1e")
+    c.rect(x, top + 3, w, 9, "#e88a2e")
+    c.shade(x, top + 3, w, 1, LIGHT, .3)
+    c.shade(x, top + 11, w, 1, SHADOW, .3)
+    tw = text_w("BIG NUT MART")
+    tx = x + (w - tw) // 2
+    text(c, tx, top + 5, "BIG NUT MART", "#fff2c4")
+    glow_rect(c, tx, top + 5, tw, 5, "#ffd9a0", .25, 4)
+    nx = x + w // 2
+    c.rect(nx - 6, top - 6, 1, 6, "#3e2a1e")
+    c.rect(nx + 6, top - 6, 1, 6, "#3e2a1e")
+    c.ellipse(nx + .5, top - 13, 7, 8, "#c47f3a")                    # Nuss
+    c.shade_ellipse(nx - 2, top - 15, 3, 4, LIGHT, .25)
+    c.shade_ellipse(nx + 3, top - 10, 4, 4, SHADOW, .2)
+    c.ellipse(nx + .5, top - 20, 8, 4, "#6b4a2a")                    # Hütchen
+    for hx in range(nx - 6, nx + 8, 2):
+        c.fx.append((hx, top - 21, SHADOW, .3))
+    c.rect(nx, top - 26, 1, 3, "#4a3428")
+    c.glow(nx + .5, top - 13, 13, "#ffb35a", .18)
+    shopfront(c, x + 3, H - 18, w - 6, 18, "#fff1d6", "#ffd9a0")
+    shelves(c, rnd, x + 5, H - 17, w - 10, 3)
+    for mx in range(x + 3, x + w - 3, 10):
+        c.rect(mx, H - 18, 1, 18, "#3e2a1e")
+    for cx in (x + 8, x + 13, x + w - 14):                           # Einkaufswagen
+        c.rect(cx, H - 4, 4, 2, "#b8c0cc")
+        c.rect(cx, H - 5, 5, 1, "#b8c0cc")
+        c.set(cx, H - 1, "#3a4256")
+        c.set(cx + 3, H - 1, "#3a4256")
+
+    # 8) Lagerhalle mit Werbetafel
+    x, w = 380, 50
+    top = building(c, x, w, 38, "#56607a", ledge="#3a4256")
+    for vx in range(x + 1, x + w, 2):
+        c.shade(vx, top + 2, 1, 36, SHADOW, .12)
+    c.rect(x + 8, H - 14, 22, 14, "#7a8496")
+    for gy in range(H - 14, H, 2):
+        c.shade(x + 8, gy, 22, 1, SHADOW, .25)
+    c.rect(x + 7, H - 15, 24, 1, "#f2c14e")
+    door(c, x + 36, H - 9)
+    bx, by = x + 3, top - 22
+    c.rect(bx + 8, by + 16, 2, 6, "#2a3349")
+    c.rect(bx + 34, by + 16, 2, 6, "#2a3349")
+    c.rect(bx, by, 44, 16, "#f4efe4")
+    c.rect(bx + 1, by + 1, 42, 14, "#2a2a5c")
+    text(c, bx + 4, by + 3, "EAT", "#ffd56b")
+    text(c, bx + 4, by + 9, "PIZZA", "#ff7aa8")
+    c.poly([(bx + 28, by + 3), (bx + 40, by + 3), (bx + 34, by + 14)], "#f8cf57")
+    c.rect(bx + 28, by + 2, 12, 2, "#d9984c")
+    c.set(bx + 32, by + 6, "#c8423a")
+    c.set(bx + 35, by + 8, "#c8423a")
+    c.rect(bx + 4, by + 16, 3, 1, "#3a4256")
+    c.rect(bx + 37, by + 16, 3, 1, "#3a4256")
+    glow_rect(c, bx, by, 44, 16, "#fff2c4", .2, 5)
+
+    # 9) Hochhaus mit Wasserturm und Waschsalon
+    x, w = 434, 42
+    top = building(c, x, w, 64, "#5c4a66", ledge="#3a2c44")
+    windows(c, rnd, x + 3, top + 5, x + w - 3, H - 14)
+    c.rect(x + 8, top - 3, 1, 3, "#2a3550")
+    c.rect(x + 16, top - 3, 1, 3, "#2a3550")
+    c.rect(x + 7, top - 11, 11, 8, "#6a4a3a")
+    c.rect(x + 6, top - 12, 13, 1, "#4a3428")
+    c.shade(x + 7, top - 11, 11, 1, LIGHT, .2)
+    shopfront(c, x + 3, H - 12, w - 6, 12, "#bfe6ff", "#7fd0ff")
+    for i in range(4):
+        c.ellipse(x + 8 + i * 8, H - 5, 2.5, 2.5, "#e8f0f8", only_filled=True)
+        c.ellipse(x + 8 + i * 8, H - 5, 1.3, 1.3, "#5a8ab8", only_filled=True)
+    c.rect(x + 3, H - 17, w - 6, 5, "#20232d")
+    text(c, x + (w - text_w("WASH")) // 2, H - 17, "WASH", "#7fd0ff")
+    glow_rect(c, x + 3, H - 17, w - 6, 5, "#7fd0ff", .3, 4)
     return c
 
 
@@ -607,7 +854,7 @@ def main():
         ("CITY", city()),
         ("GROUND", ground()),
     ]
-    sheet_w, pad = 330, 2
+    sheet_w, pad = 490, 2
     x = y = shelf = 0
     placed = []
     for name, c in sprites:
