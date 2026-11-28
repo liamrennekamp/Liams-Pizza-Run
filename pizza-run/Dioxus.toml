@@ -1,0 +1,5 @@
+[application]
+name = "pizza-run"
+
+[web.app]
+title = "Pizza Run – Lauf vor dem T-Rex!"

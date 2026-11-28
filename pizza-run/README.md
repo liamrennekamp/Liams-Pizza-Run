@@ -1,0 +1,33 @@
+# Pizza Run (Dioxus)
+
+Jump & Run im Pixellook: Du bist Pizzalieferant und rennst vor einem T-Rex weg.
+Triffst du eine Hürde, stolperst du und der T-Rex holt auf. Pizzen bringen Punkte
+und etwas Vorsprung zurück.
+
+## Starten
+
+```bash
+# einmalig: Rust + WASM-Target + Dioxus-CLI
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup target add wasm32-unknown-unknown
+cargo install dioxus-cli --version "^0.7"   # dauert ein paar Minuten
+
+# im Projektordner
+dx serve --platform web --open
+```
+
+Steuerung: Leertaste / Pfeil hoch / W / Mausklick (kurz = kleiner Sprung, halten = großer Sprung).
+
+### Ohne dioxus-cli bauen
+
+```bash
+./build.sh                      # Sprites erzeugen, WASM bauen, dist/ füllen
+python3 -m http.server 8080 --directory dist
+```
+
+## Grafik
+
+Alle Sprites stammen aus `assets/sprites.svg` (Pixel-Art mit transparentem Hintergrund
+und Alphawerten für Lichtkanten, Schatten, Fenster- und Neon-Leuchten). Das Sheet und
+`src/atlas.rs` werden von `tools/gen_sprites.py` erzeugt – Grafiken dort ändern, dann
+`./build.sh` ausführen. `assets/pixel-pizza-assets.svg` ist die ursprüngliche Vorlage.

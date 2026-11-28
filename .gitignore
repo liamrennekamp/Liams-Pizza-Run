@@ -1,0 +1,4 @@
+.DS_Store
+.claude/settings.local.json
+pizza-run/target/
+pizza-run/dist/

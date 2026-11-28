@@ -1,0 +1,23 @@
+[package]
+name = "pizza-run"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dioxus = { version = "0.7", features = [] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+js-sys = "0.3"
+
+[features]
+default = ["web"]
+web = ["dioxus/web"]
+
+[profile.wasm-dev]
+inherits = "dev"
+opt-level = 1
+
+[profile.server-dev]
+inherits = "dev"
+
+[profile.android-dev]
+inherits = "dev"
